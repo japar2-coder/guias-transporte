@@ -1,0 +1,1215 @@
+/* App Móvil de Guías y Facturación — Sociedad de Transportes Pardo Ampuero */
+
+const STORAGE_URL_KEY = 'stp_gas_url';
+const STORAGE_PIN_KEY = 'stp_gas_pin';
+
+const state = {
+  connected: false,
+  catalog: {
+    clientes: [],
+    choferes: [],
+    depositos: [],
+    flota_propia: [],
+    detalle_col_j_options: ['', 'POR PAGAR', 'PORTEO', 'SIN IVA'],
+    client_configs: []
+  },
+  // Etapa 1
+  photoQueue: [], // [{ id, name, base64, dataUrl, sizeKb }]
+  extractedTrips: [],
+  unassignedDocs: [],
+  // Etapa 2
+  pendingTrips: [],
+  selectedClientFilter: null,
+  selectedPendingRows: new Set(),
+  lastInvoiceResult: null,
+  // Etapa 3
+  invoicedGroups: [],
+  reparosLog: []
+};
+
+/* ========================= INIT ========================= */
+document.addEventListener('DOMContentLoaded', () => {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
+
+  document.getElementById('inputCamera').addEventListener('change', (e) => handleFilesSelected(e.target.files, e.target));
+  document.getElementById('inputGallery').addEventListener('change', (e) => handleFilesSelected(e.target.files, e.target));
+
+  document.getElementById('invDateInput').value = todayIso();
+  document.getElementById('repFecha').value = todayIso();
+
+  const savedUrl = localStorage.getItem(STORAGE_URL_KEY) || '';
+  const savedPin = localStorage.getItem(STORAGE_PIN_KEY) || '';
+  document.getElementById('cfgUrl').value = savedUrl;
+  document.getElementById('cfgPin').value = savedPin;
+
+  if (savedUrl && savedPin) {
+    testConnection(true);
+  } else {
+    document.getElementById('setupBanner').style.display = 'block';
+  }
+});
+
+/* ========================= HELPERS ========================= */
+function todayIso() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, '0');
+  const d = String(now.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function formatCLP(num) {
+  const n = Math.round(Number(num) || 0);
+  return '$' + n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+}
+
+function escapeHtml(str) {
+  return String(str ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function showLoader(text = 'Procesando...') {
+  document.getElementById('loaderText').textContent = text;
+  document.getElementById('loaderOverlay').classList.add('open');
+}
+
+function hideLoader() {
+  document.getElementById('loaderOverlay').classList.remove('open');
+}
+
+let toastTimer = null;
+function showToast(msg, type = 'info') {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.className = 'toast open ' + (type === 'err' ? 'err' : type === 'ok' ? 'ok' : '');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('open'), 3800);
+}
+
+function closeModal(id) {
+  document.getElementById(id).classList.remove('open');
+}
+
+function openLightbox(src, title = 'Documento') {
+  document.getElementById('lightboxTitle').textContent = title;
+  document.getElementById('lightboxImg').src = src;
+  document.getElementById('lightboxModal').classList.add('open');
+}
+
+function switchTab(tabName) {
+  document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+  document.querySelectorAll('.nav-btn').forEach((b) => b.classList.remove('active'));
+  const panel = document.getElementById('tab-' + tabName);
+  if (panel) panel.classList.add('active');
+  const btn = document.querySelector(`.nav-btn[data-tab="${tabName}"]`);
+  if (btn) btn.classList.add('active');
+
+  if (tabName === 'facturar' && state.connected && state.pendingTrips.length === 0) {
+    loadPendingTrips();
+  } else if (tabName === 'reparos' && state.connected && state.invoicedGroups.length === 0) {
+    loadInvoicedHistory();
+  }
+}
+
+/* ========================= API CLIENT ========================= */
+async function apiCall(action, payload = {}) {
+  const url = (localStorage.getItem(STORAGE_URL_KEY) || '').trim();
+  const pin = (localStorage.getItem(STORAGE_PIN_KEY) || '').trim();
+  if (!url || !pin) {
+    switchTab('ajustes');
+    throw new Error('Primero configura la URL de Apps Script y tu PIN en Ajustes.');
+  }
+
+  // Usar text/plain evita CORS preflight (OPTIONS) que Google Apps Script no soporta.
+  const res = await fetch(url, {
+    method: 'POST',
+    redirect: 'follow',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ action, pin, ...payload })
+  });
+
+  const rawText = await res.text();
+  let data;
+  try {
+    data = JSON.parse(rawText);
+  } catch (e) {
+    throw new Error('Respuesta inesperada de Apps Script. Verifica que la Web App esté publicada como "Cualquier persona".');
+  }
+
+  if (!data.ok) {
+    throw new Error(data.error || 'Error desconocido en el servidor.');
+  }
+  return data;
+}
+
+/* ========================= CONEXIÓN Y AJUSTES ========================= */
+async function saveConnectionSettings() {
+  const url = document.getElementById('cfgUrl').value.trim();
+  const pin = document.getElementById('cfgPin').value.trim();
+  if (!url || !pin) {
+    showToast('Ingresa la URL de Apps Script y tu PIN.', 'err');
+    return;
+  }
+  localStorage.setItem(STORAGE_URL_KEY, url);
+  localStorage.setItem(STORAGE_PIN_KEY, pin);
+  await testConnection(false);
+}
+
+async function testConnection(silent = false) {
+  const pill = document.getElementById('connPill');
+  if (!silent) showLoader('Probando conexión con Google Drive y Sheets...');
+  try {
+    const res = await apiCall('get_catalog', {});
+    state.connected = true;
+    state.catalog = res.catalog;
+    pill.textContent = '● Conectado';
+    pill.className = 'status-pill ok';
+    document.getElementById('setupBanner').style.display = 'none';
+
+    const info = res.status || {};
+    document.getElementById('connDetails').innerHTML = `
+      <div><b>Planilla:</b> ${escapeHtml(info.spreadsheet_name || 'Conectada')}</div>
+      <div><b>Carpeta Drive:</b> ${escapeHtml(info.root_folder_name || 'Facturas Sociedad')}</div>
+      <div><b>Cuenta Gmail:</b> ${escapeHtml(info.user_email || 'Activa')}</div>
+      <div><b>Gemini API Key:</b> ${info.gemini_configured ? '✅ Configurada' : '❌ Falta configurar GEMINI_API_KEY en Apps Script'}</div>
+    `;
+    renderClientConfigs();
+    if (!silent) showToast('Conectado correctamente a Google Drive y Sheets.', 'ok');
+  } catch (err) {
+    state.connected = false;
+    pill.textContent = '● Sin conexión';
+    pill.className = 'status-pill err';
+    document.getElementById('setupBanner').style.display = 'block';
+    document.getElementById('connDetails').innerHTML = `<span style="color:#fca5a5;">${escapeHtml(err.message)}</span>`;
+    if (!silent) showToast(err.message, 'err');
+  } finally {
+    if (!silent) hideLoader();
+  }
+}
+
+function getClientConfig(clienteName) {
+  const norm = String(clienteName || '').trim().toUpperCase();
+  const found = (state.catalog.client_configs || []).find(
+    (c) => String(c.cliente || '').trim().toUpperCase() === norm
+  );
+  if (found) return found;
+  const titleCase = norm
+    ? norm.toLowerCase().replace(/\b\w/g, (l) => l.toUpperCase())
+    : 'Varios';
+  return {
+    cliente: norm,
+    carpeta_drive: titleCase,
+    nombre_archivo: titleCase,
+    correos_para: '',
+    correos_cc: '',
+    modo_default: 'individual',
+    notas: ''
+  };
+}
+
+function renderClientConfigs() {
+  const container = document.getElementById('clientConfigList');
+  const configs = state.catalog.client_configs || [];
+  if (!configs.length) {
+    container.innerHTML = '<p class="muted">Conecta tu Apps Script para cargar el directorio de clientes.</p>';
+    return;
+  }
+
+  container.innerHTML = configs
+    .map(
+      (c, idx) => `
+      <div class="client-config-card">
+        <div class="form-grid">
+          <div class="field">
+            <label>Cliente (Planilla)</label>
+            <input type="text" value="${escapeHtml(c.cliente)}" onchange="state.catalog.client_configs[${idx}].cliente = this.value.toUpperCase().trim()" />
+          </div>
+          <div class="field">
+            <label>Modo Facturación</label>
+            <select onchange="state.catalog.client_configs[${idx}].modo_default = this.value">
+              <option value="agrupada" ${c.modo_default === 'agrupada' ? 'selected' : ''}>Agrupada</option>
+              <option value="individual" ${c.modo_default !== 'agrupada' ? 'selected' : ''}>Individual</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Carpeta en Facturas Sociedad</label>
+            <input type="text" value="${escapeHtml(c.carpeta_drive)}" onchange="state.catalog.client_configs[${idx}].carpeta_drive = this.value.trim()" />
+          </div>
+          <div class="field">
+            <label>Nombre en archivo PDF</label>
+            <input type="text" value="${escapeHtml(c.nombre_archivo)}" onchange="state.catalog.client_configs[${idx}].nombre_archivo = this.value.trim()" />
+          </div>
+          <div class="field full">
+            <label>Correos Para (separados por coma)</label>
+            <input type="text" placeholder="correo1@empresa.cl, correo2@empresa.cl" value="${escapeHtml(c.correos_para)}" onchange="state.catalog.client_configs[${idx}].correos_para = this.value.trim()" />
+          </div>
+          <div class="field full">
+            <label>Correos CC (opcional)</label>
+            <input type="text" value="${escapeHtml(c.correos_cc || '')}" onchange="state.catalog.client_configs[${idx}].correos_cc = this.value.trim()" />
+          </div>
+        </div>
+      </div>
+    `
+    )
+    .join('');
+}
+
+function addClientConfigRow() {
+  state.catalog.client_configs.push({
+    cliente: '',
+    carpeta_drive: '',
+    nombre_archivo: '',
+    correos_para: '',
+    correos_cc: '',
+    modo_default: 'individual',
+    notas: ''
+  });
+  renderClientConfigs();
+}
+
+async function saveClientConfigs() {
+  const valid = state.catalog.client_configs.filter((c) => c.cliente && c.cliente.trim());
+  showLoader('Guardando directorio de clientes en Google Sheets...');
+  try {
+    const res = await apiCall('save_client_config', { client_configs: valid });
+    state.catalog.client_configs = res.client_configs || valid;
+    renderClientConfigs();
+    showToast('Directorio de clientes guardado en App_Config_Clientes.', 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+/* ========================= COMPRESIÓN DE FOTOS ========================= */
+function compressImage(file, maxDim = 1800, quality = 0.84) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('No se pudo leer la imagen.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Imagen no válida.'));
+      img.onload = () => {
+        let w = img.naturalWidth || img.width;
+        let h = img.naturalHeight || img.height;
+        if (Math.max(w, h) > maxDim) {
+          const scale = maxDim / Math.max(w, h);
+          w = Math.round(w * scale);
+          h = Math.round(h * scale);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        const dataUrl = canvas.toDataURL('image/jpeg', quality);
+        const base64 = dataUrl.split(',')[1];
+        const sizeKb = Math.round((base64.length * 3) / 4 / 1024);
+        resolve({ dataUrl, base64, sizeKb, width: w, height: h });
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+function readFileAsBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Error leyendo archivo.'));
+    reader.onload = () => {
+      const res = String(reader.result || '');
+      resolve(res.includes(',') ? res.split(',')[1] : res);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/* ========================= ETAPA 1: CAPTURA Y EXTRACCIÓN ========================= */
+async function handleFilesSelected(fileList, inputEl) {
+  const files = Array.from(fileList || []);
+  if (!files.length) return;
+  showLoader(`Optimizando ${files.length} foto(s)...`);
+  try {
+    for (const file of files) {
+      const compressed = await compressImage(file, 1800, 0.84);
+      const idx = state.photoQueue.length + 1;
+      const baseName = file.name && !/^image\./i.test(file.name)
+        ? file.name.replace(/\.[^.]+$/, '') + '.jpg'
+        : `foto_${String(idx).padStart(2, '0')}.jpg`;
+      state.photoQueue.push({
+        id: 'ph_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+        name: baseName,
+        base64: compressed.base64,
+        dataUrl: compressed.dataUrl,
+        sizeKb: compressed.sizeKb
+      });
+    }
+    renderPhotoQueue();
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    if (inputEl) inputEl.value = '';
+    hideLoader();
+  }
+}
+
+function renderPhotoQueue() {
+  const queueEl = document.getElementById('photoQueue');
+  const countEl = document.getElementById('queueCount');
+  const controlsEl = document.getElementById('queueControls');
+
+  const totalKb = state.photoQueue.reduce((s, p) => s + p.sizeKb, 0);
+  countEl.textContent = `${state.photoQueue.length} foto(s)` + (totalKb ? ` · ${(totalKb / 1024).toFixed(1)} MB` : '');
+  controlsEl.style.display = state.photoQueue.length ? 'flex' : 'none';
+
+  queueEl.innerHTML = state.photoQueue
+    .map(
+      (p, i) => `
+      <div class="photo-tile">
+        <span class="photo-badge">#${i + 1}</span>
+        <img src="${p.dataUrl}" alt="${escapeHtml(p.name)}" onclick="openLightbox('${p.dataUrl}', '#${i + 1} ${escapeHtml(p.name)}')" />
+        <div class="photo-actions">
+          <button title="Mover izquierda" onclick="movePhoto(${i}, -1)" ${i === 0 ? 'disabled' : ''}>◀</button>
+          <button title="Mover derecha" onclick="movePhoto(${i}, 1)" ${i === state.photoQueue.length - 1 ? 'disabled' : ''}>▶</button>
+          <button class="del" title="Quitar" onclick="removePhoto(${i})">✕</button>
+        </div>
+      </div>
+    `
+    )
+    .join('');
+}
+
+function movePhoto(idx, dir) {
+  const target = idx + dir;
+  if (target < 0 || target >= state.photoQueue.length) return;
+  const tmp = state.photoQueue[idx];
+  state.photoQueue[idx] = state.photoQueue[target];
+  state.photoQueue[target] = tmp;
+  renderPhotoQueue();
+}
+
+function removePhoto(idx) {
+  state.photoQueue.splice(idx, 1);
+  renderPhotoQueue();
+}
+
+function clearPhotoQueue() {
+  state.photoQueue = [];
+  state.extractedTrips = [];
+  state.unassignedDocs = [];
+  renderPhotoQueue();
+  document.getElementById('extractedSection').style.display = 'none';
+  document.getElementById('stage1Success').style.display = 'none';
+}
+
+async function analyzePhotos() {
+  if (!state.photoQueue.length) return;
+  document.getElementById('stage1Success').style.display = 'none';
+  showLoader(`Analizando ${state.photoQueue.length} foto(s) con Gemini IA...`);
+  try {
+    const photosPayload = state.photoQueue.map((p, idx) => ({
+      name: `${String(idx + 1).padStart(2, '0')}_${p.name}`,
+      orig_id: p.id,
+      base64: p.base64
+    }));
+
+    const res = await apiCall('process_photos', {
+      photos: photosPayload,
+      check_duplicates: true
+    });
+
+    // Mapear nombres enviados de vuelta al dataUrl local para vista previa
+    const idToPhoto = {};
+    state.photoQueue.forEach((p, idx) => {
+      idToPhoto[`${String(idx + 1).padStart(2, '0')}_${p.name}`] = p;
+    });
+
+    state.extractedTrips = (res.viajes || []).map((t) => {
+      t._localPhotos = (t.archivos || []).map((fname) => idToPhoto[fname]).filter(Boolean);
+      return t;
+    });
+    state.unassignedDocs = res.sin_asignar || [];
+
+    renderExtractedTrips();
+    document.getElementById('extractedSection').style.display = 'block';
+    document.getElementById('extractedSection').scrollIntoView({ behavior: 'smooth' });
+    showToast(`Listo: ${state.extractedTrips.length} viaje(s) detectado(s).`, 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+function renderExtractedTrips() {
+  const listEl = document.getElementById('extractedTripsList');
+  const sumEl = document.getElementById('extractedSummary');
+  const unEl = document.getElementById('unassignedBox');
+
+  const verdes = state.extractedTrips.filter((t) => t.semaforo === 'VERDE').length;
+  const amarillos = state.extractedTrips.filter((t) => t.semaforo === 'AMARILLO').length;
+  const rojos = state.extractedTrips.filter((t) => t.semaforo === 'ROJO').length;
+  sumEl.innerHTML = `
+    <span class="badge badge-verde">🟢 ${verdes} Verde</span>
+    <span class="badge badge-amarillo">🟡 ${amarillos} Amarillo</span>
+    <span class="badge badge-rojo">🔴 ${rojos} Rojo</span>
+  `;
+
+  if (state.unassignedDocs.length) {
+    unEl.innerHTML = `
+      <div class="alert-banner">
+        <b>${state.unassignedDocs.length} foto(s) sin asignar:</b>
+        ${state.unassignedDocs.map((d) => escapeHtml(d.archivo + ' (' + d.tipo_documento + ')')).join(', ')}
+      </div>
+    `;
+  } else {
+    unEl.innerHTML = '';
+  }
+
+  const clientesOpts = (state.catalog.clientes || [])
+    .map((c) => `<option value="${escapeHtml(c)}"></option>`)
+    .join('');
+  const choferesOpts = (state.catalog.choferes || [])
+    .map((c) => `<option value="${escapeHtml(c)}"></option>`)
+    .join('');
+  const depOpts = (state.catalog.depositos || [])
+    .map((d) => `<option value="${escapeHtml(d)}"></option>`)
+    .join('');
+
+  listEl.innerHTML = `
+    <datalist id="dlClientes">${clientesOpts}</datalist>
+    <datalist id="dlChoferes">${choferesOpts}</datalist>
+    <datalist id="dlDepositos">${depOpts}</datalist>
+    ${state.extractedTrips.map((t, idx) => renderTripCardHtml(t, idx)).join('')}
+  `;
+}
+
+function renderTripCardHtml(t, idx) {
+  const semClass = t.semaforo === 'VERDE' ? 'badge-verde' : t.semaforo === 'AMARILLO' ? 'badge-amarillo' : 'badge-rojo';
+  const semIcon = t.semaforo === 'VERDE' ? '🟢' : t.semaforo === 'AMARILLO' ? '🟡' : '🔴';
+
+  const thumbs = (t._localPhotos || [])
+    .map(
+      (p) => `<img class="thumb-mini" src="${p.dataUrl}" onclick="openLightbox('${p.dataUrl}', '${escapeHtml(p.name)}')" />`
+    )
+    .join('');
+
+  const msgs = [
+    ...(t.errores || []).map((m) => `<li class="msg-item msg-err">❌ ${escapeHtml(m)}</li>`),
+    ...(t.alertas || []).map((m) => `<li class="msg-item msg-warn">⚠️ ${escapeHtml(m)}</li>`),
+    ...(t.notas_resueltas || []).map((m) => `<li class="msg-item msg-ok">✅ ${escapeHtml(m)}</li>`)
+  ].join('');
+
+  const approveBtn =
+    t.semaforo === 'AMARILLO'
+      ? `<button class="btn btn-sm btn-warning" onclick="approveManualTrip(${idx})">✔ Aprobar</button>`
+      : '';
+
+  return `
+    <div class="trip-card ${t.semaforo}">
+      <div class="trip-head">
+        <div>
+          <strong>${escapeHtml(t.id)} · ${escapeHtml(t.cliente || 'SIN CLIENTE')}</strong>
+          <span class="badge ${semClass}" style="margin-left:6px;">${semIcon} ${t.semaforo}</span>
+        </div>
+        <div class="btn-row">
+          ${approveBtn}
+          <span class="money">${formatCLP(t.valor_neto)} neto</span>
+        </div>
+      </div>
+
+      ${thumbs ? `<div class="thumb-strip">${thumbs}</div>` : ''}
+      ${msgs ? `<ul class="msg-list">${msgs}</ul>` : ''}
+
+      <div class="form-grid cols-3">
+        <div class="field">
+          <label>Cliente</label>
+          <input type="text" list="dlClientes" value="${escapeHtml(t.cliente || '')}" onchange="updateExtractedField(${idx}, 'cliente_raw', this.value)" />
+        </div>
+        <div class="field">
+          <label>N° Guía</label>
+          <input type="text" value="${escapeHtml(t.numero_guia || '')}" onchange="updateExtractedField(${idx}, 'numero_guia', this.value)" />
+        </div>
+        <div class="field">
+          <label>Contenedor</label>
+          <input type="text" value="${escapeHtml(t.contenedor_excel || t.contenedor_normalizado || '')}" onchange="updateExtractedContainer(${idx}, this.value)" />
+        </div>
+        <div class="field">
+          <label>Nave</label>
+          <input type="text" value="${escapeHtml(t.nave || '')}" onchange="updateExtractedField(${idx}, 'nave', this.value.toUpperCase())" />
+        </div>
+        <div class="field">
+          <label>Fecha Viaje</label>
+          <input type="date" value="${escapeHtml(t.fecha_viaje || '')}" onchange="updateExtractedField(${idx}, 'fecha_viaje', this.value)" />
+        </div>
+        <div class="field">
+          <label>Depósito</label>
+          <input type="text" list="dlDepositos" value="${escapeHtml(t.deposito || '')}" onchange="updateExtractedField(${idx}, 'deposito_raw', this.value)" />
+        </div>
+        <div class="field">
+          <label>Fecha Devolución</label>
+          <input type="date" value="${escapeHtml(t.fecha_devolucion || '')}" onchange="updateExtractedField(${idx}, 'fecha_devolucion', this.value)" />
+        </div>
+        <div class="field">
+          <label>Flete Base Neto</label>
+          <input type="number" value="${t.valor_flete ?? ''}" onchange="updateExtractedField(${idx}, 'valor_flete', Number(this.value))" />
+        </div>
+        <div class="field">
+          <label>Adicional Neto</label>
+          <input type="number" value="${t.valor_adicional ?? 0}" onchange="updateExtractedField(${idx}, 'valor_adicional', Number(this.value))" />
+        </div>
+        <div class="field">
+          <label>Concepto Adicional</label>
+          <input type="text" placeholder="Ej. ESTADIA" value="${escapeHtml(t.detalle_adicional || '')}" onchange="updateExtractedField(${idx}, 'detalle_adicional', this.value)" />
+        </div>
+        <div class="field">
+          <label>Patente Camión</label>
+          <input type="text" value="${escapeHtml(t.camion || '')}" onchange="updateExtractedField(${idx}, 'camion', this.value.toUpperCase())" />
+        </div>
+        <div class="field">
+          <label>Chofer</label>
+          <input type="text" list="dlChoferes" value="${escapeHtml(t.chofer || '')}" onchange="updateExtractedChofer(${idx}, this.value)" />
+        </div>
+        <div class="field">
+          <label>Etiqueta (Col J)</label>
+          <select onchange="updateExtractedColJ(${idx}, this.value)">
+            ${['', 'POR PAGAR', 'PORTEO', 'SIN IVA']
+              .map((opt) => `<option value="${opt}" ${(t.detalle_col_j || '') === opt ? 'selected' : ''}>${opt || '(Vacío)'}</option>`)
+              .join('')}
+          </select>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function updateExtractedField(idx, field, val) {
+  state.extractedTrips[idx][field] = val;
+  if (field === 'cliente_raw') state.extractedTrips[idx].cliente = val;
+  if (field === 'valor_flete' || field === 'valor_adicional') {
+    const f = Number(state.extractedTrips[idx].valor_flete) || 0;
+    const a = Number(state.extractedTrips[idx].valor_adicional) || 0;
+    state.extractedTrips[idx].valor_neto = f + a;
+  }
+}
+
+function updateExtractedContainer(idx, val) {
+  state.extractedTrips[idx].contenedor_guia = val;
+  if (state.extractedTrips[idx].tiene_eir) state.extractedTrips[idx].contenedor_eir = val;
+}
+
+function updateExtractedChofer(idx, val) {
+  state.extractedTrips[idx].chofer = val;
+  state.extractedTrips[idx].chofer_editado = true;
+}
+
+function updateExtractedColJ(idx, val) {
+  state.extractedTrips[idx].detalle_col_j = val;
+  state.extractedTrips[idx].detalle_col_j_editado = true;
+}
+
+async function approveManualTrip(idx) {
+  state.extractedTrips[idx].aprobado_manual = true;
+  await recalculateExtracted();
+}
+
+async function recalculateExtracted() {
+  showLoader('Recalculando semáforo y validaciones...');
+  try {
+    const cleanTrips = state.extractedTrips.map(({ _localPhotos, ...rest }) => rest);
+    const res = await apiCall('recalculate_trips', {
+      trips: cleanTrips,
+      check_duplicates: true
+    });
+    const prevPhotos = state.extractedTrips.map((t) => t._localPhotos || []);
+    state.extractedTrips = (res.viajes || []).map((t, i) => {
+      t._localPhotos = prevPhotos[i] || [];
+      return t;
+    });
+    renderExtractedTrips();
+    showToast('Viajes recalculados.', 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+async function savePendingTrips() {
+  const includeYellow = document.getElementById('chkSaveYellow').checked;
+  const allowed = includeYellow ? ['VERDE', 'AMARILLO'] : ['VERDE'];
+  const toSave = state.extractedTrips.filter((t) => allowed.includes(t.semaforo));
+
+  if (!toSave.length) {
+    showToast('No hay viajes en VERDE (o marca incluir AMARILLO) para guardar.', 'err');
+    return;
+  }
+
+  showLoader(`Guardando ${toSave.length} viaje(s) en Registro Viajes y subiendo fotos a Drive...`);
+  try {
+    const payloadTrips = toSave.map(({ _localPhotos, ...rest }) => ({
+      ...rest,
+      photos_data: (_localPhotos || []).map((p) => ({
+        name: p.name,
+        base64: p.base64
+      }))
+    }));
+
+    const res = await apiCall('save_pending_trips', { trips: payloadTrips });
+    const box = document.getElementById('stage1Success');
+    box.style.display = 'block';
+    box.innerHTML = `
+      <div style="font-weight:700; margin-bottom:6px;">✅ ¡Guardado en Google Drive y Registro Viajes!</div>
+      <div class="small">
+        • Viajes agregados (pendientes de facturar): <b>${res.agregados}</b><br/>
+        • Omitidos por duplicado: <b>${res.omitidos_duplicados || 0}</b><br/>
+        • Fotos respaldadas en Drive: <b>${res.fotos_guardadas || 0}</b>
+      </div>
+      <div class="btn-row" style="margin-top:10px;">
+        <button class="btn btn-sm btn-primary" onclick="clearPhotoQueue(); switchTab('facturar'); loadPendingTrips();">
+          🧾 Ir a Pendientes por Facturar
+        </button>
+        <button class="btn btn-sm btn-outline" onclick="clearPhotoQueue()">
+          📷 Capturar más guías
+        </button>
+      </div>
+    `;
+    state.pendingTrips = []; // Forzar recarga en pestaña Facturar
+    showToast(`${res.agregados} viaje(s) guardado(s) como pendientes.`, 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+/* ========================= ETAPA 2: PENDIENTES Y FACTURACIÓN ========================= */
+async function loadPendingTrips() {
+  showLoader('Cargando viajes pendientes desde Registro Viajes...');
+  try {
+    const res = await apiCall('get_pending_trips', {});
+    state.pendingTrips = res.pendientes || [];
+    state.selectedPendingRows.clear();
+
+    const clients = [...new Set(state.pendingTrips.map((t) => t.cliente || 'SIN CLIENTE'))].sort();
+    if (!clients.includes(state.selectedClientFilter)) {
+      state.selectedClientFilter = clients[0] || null;
+    }
+    renderPendingSection();
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+function renderPendingSection() {
+  const chipsEl = document.getElementById('pendingClientChips');
+  const listEl = document.getElementById('pendingListContainer');
+  document.getElementById('stage2Success').style.display = 'none';
+
+  if (!state.pendingTrips.length) {
+    chipsEl.innerHTML = '';
+    listEl.innerHTML = '<p class="muted">🎉 No tienes viajes pendientes por facturar en <b>Registro Viajes</b>.</p>';
+    document.getElementById('billingBox').style.display = 'none';
+    return;
+  }
+
+  const counts = {};
+  state.pendingTrips.forEach((t) => {
+    const c = t.cliente || 'SIN CLIENTE';
+    counts[c] = (counts[c] || 0) + 1;
+  });
+
+  const clients = Object.keys(counts).sort();
+  chipsEl.innerHTML = clients
+    .map(
+      (c) => `
+      <button class="chip ${c === state.selectedClientFilter ? 'active' : ''}" onclick="selectPendingClient('${escapeHtml(c)}')">
+        <span>${escapeHtml(c)}</span>
+        <span class="cnt">${counts[c]}</span>
+      </button>
+    `
+    )
+    .join('');
+
+  const filtered = state.pendingTrips.filter((t) => (t.cliente || 'SIN CLIENTE') === state.selectedClientFilter);
+
+  listEl.innerHTML = `
+    <div class="btn-row" style="margin-bottom:10px; justify-content:space-between; align-items:center;">
+      <span class="small muted">${filtered.length} viaje(s) pendiente(s) de <b>${escapeHtml(state.selectedClientFilter)}</b></span>
+      <div class="btn-row">
+        <button class="btn btn-sm btn-outline" onclick="selectAllPendingForClient(true)">Marcar todos</button>
+        <button class="btn btn-sm btn-outline" onclick="selectAllPendingForClient(false)">Ninguno</button>
+      </div>
+    </div>
+    ${filtered
+      .map((t) => {
+        const checked = state.selectedPendingRows.has(t.row_num);
+        const photoBadge =
+          t.fotos_count > 0
+            ? `<span class="badge badge-verde">📷 ${t.fotos_count} foto(s)</span>`
+            : `<span class="badge badge-amarillo">⚠️ Sin fotos</span>`;
+        return `
+          <div class="pending-item ${checked ? 'selected' : ''}">
+            <input type="checkbox" ${checked ? 'checked' : ''} onchange="togglePendingRow(${t.row_num}, this.checked)" />
+            <div class="pending-body">
+              <div class="pending-top">
+                <strong>Guía ${escapeHtml(t.numero_guia || 'S/N')} · ${escapeHtml(t.contenedor || 'S/N')}</strong>
+                <span class="money">${formatCLP(t.valor_neto)}</span>
+              </div>
+              <div class="small muted" style="margin-top:3px;">
+                Fila ${t.row_num} · Viaje: ${escapeHtml(t.fecha_viaje || '-')} · Chofer: ${escapeHtml(t.chofer || '-')} · Camión: ${escapeHtml(t.camion || '-')}
+                ${t.detalle_col_l ? ` · <b>${escapeHtml(t.detalle_col_l)}</b>` : ''}
+                ${t.detalle_col_j ? ` · [${escapeHtml(t.detalle_col_j)}]` : ''}
+              </div>
+              <div class="btn-row" style="margin-top:7px; align-items:center;">
+                ${photoBadge}
+                <button class="btn btn-sm btn-outline" onclick="openEditPendingModal(${t.row_num})">✏️ Editar / +Fotos</button>
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join('')}
+  `;
+
+  updateBillingBox();
+}
+
+function selectPendingClient(cliente) {
+  state.selectedClientFilter = cliente;
+  state.selectedPendingRows.clear();
+  renderPendingSection();
+}
+
+function selectAllPendingForClient(selectAll) {
+  const filtered = state.pendingTrips.filter((t) => (t.cliente || 'SIN CLIENTE') === state.selectedClientFilter);
+  filtered.forEach((t) => {
+    if (selectAll) state.selectedPendingRows.add(t.row_num);
+    else state.selectedPendingRows.delete(t.row_num);
+  });
+  renderPendingSection();
+}
+
+function togglePendingRow(rowNum, isChecked) {
+  if (isChecked) state.selectedPendingRows.add(rowNum);
+  else state.selectedPendingRows.delete(rowNum);
+  renderPendingSection();
+}
+
+function updateBillingBox() {
+  const box = document.getElementById('billingBox');
+  const selected = state.pendingTrips.filter((t) => state.selectedPendingRows.has(t.row_num));
+
+  if (!selected.length) {
+    box.style.display = 'none';
+    return;
+  }
+
+  box.style.display = 'block';
+  const cliente = state.selectedClientFilter || selected[0].cliente || 'CLIENTE';
+  const cfg = getClientConfig(cliente);
+
+  document.getElementById('billingClientTitle').textContent = `Facturar a ${cliente}`;
+  document.getElementById('billingCountBadge').textContent = `${selected.length} viaje(s)`;
+
+  const neto = selected.reduce((sum, t) => sum + (Number(t.valor_neto) || 0), 0);
+  const iva = Math.round(neto * 0.19);
+  const total = neto + iva;
+
+  document.getElementById('totNeto').textContent = formatCLP(neto);
+  document.getElementById('totIva').textContent = formatCLP(iva);
+  document.getElementById('totTotal').textContent = formatCLP(total);
+
+  const glosaLines = selected.map((t) => {
+    const extra = t.detalle_col_l ? ` (${t.detalle_col_l})` : '';
+    return `Flete Guía N° ${t.numero_guia || 'S/N'} / Contenedor ${t.contenedor || 'S/N'}${extra} — Neto: ${formatCLP(t.valor_neto)}`;
+  });
+  document.getElementById('glosaSiiText').textContent = glosaLines.join('\n');
+
+  // Solo pre-llenar si el cliente cambió o está vacío
+  const folderInput = document.getElementById('invFolderInput');
+  const labelInput = document.getElementById('invFileLabelInput');
+  if (folderInput.dataset.forClient !== cliente) {
+    folderInput.value = cfg.carpeta_drive || cliente;
+    folderInput.dataset.forClient = cliente;
+    labelInput.value = cfg.nombre_archivo || cfg.carpeta_drive || cliente;
+  }
+
+  updateInvoicePreview();
+}
+
+function updateInvoicePreview() {
+  const cliente = state.selectedClientFilter || '';
+  const cfg = getClientConfig(cliente);
+  const num = document.getElementById('invNumInput').value.trim() || 'XXXX';
+  const label = document.getElementById('invFileLabelInput').value.trim() || cfg.nombre_archivo || cliente;
+  const selected = state.pendingTrips.filter((t) => state.selectedPendingRows.has(t.row_num));
+  const guiasPrefix = selected.length === 1 ? 'Guia' : 'Guias';
+
+  document.getElementById('invFileNamesPreview').innerHTML = `
+    📁 Carpeta: <b>Facturas Sociedad / ${escapeHtml(document.getElementById('invFolderInput').value || cfg.carpeta_drive)}</b><br/>
+    📄 Archivos: <code>Fact ${escapeHtml(num)} ${escapeHtml(label)}.pdf</code> y <code>${guiasPrefix} Fact ${escapeHtml(num)} ${escapeHtml(label)}.pdf</code>
+  `;
+
+  const toList = cfg.correos_para || '⚠️ Sin correos configurados (puedes agregarlos en Ajustes)';
+  document.getElementById('invEmailPreview').innerHTML = `
+    ✉️ Asunto: <b>FACT ${escapeHtml(num)} SOCIEDAD DE TRANSPORTES PARDO AMPUERO</b><br/>
+    👥 Para: ${escapeHtml(toList)}
+  `;
+}
+
+async function copyGlosaSii() {
+  const txt = document.getElementById('glosaSiiText').textContent;
+  try {
+    await navigator.clipboard.writeText(txt);
+    showToast('Detalle copiado. Pégalo en el SII gratuito.', 'ok');
+  } catch {
+    showToast('No se pudo copiar automáticamente; selecciona el texto manualmente.', 'err');
+  }
+}
+
+function openEditPendingModal(rowNum) {
+  const t = state.pendingTrips.find((x) => x.row_num === rowNum);
+  if (!t) return;
+  document.getElementById('epRow').value = t.row_num;
+  document.getElementById('epCliente').value = t.cliente || '';
+  document.getElementById('epGuia').value = t.numero_guia || '';
+  document.getElementById('epContenedor').value = t.contenedor || '';
+  document.getElementById('epNave').value = t.nave || '';
+  document.getElementById('epFechaViaje').value = t.fecha_viaje || '';
+  document.getElementById('epDeposito').value = t.deposito || '';
+  document.getElementById('epFechaDev').value = t.fecha_devolucion || '';
+  document.getElementById('epValor').value = t.valor_neto || '';
+  document.getElementById('epColJ').value = t.detalle_col_j || '';
+  document.getElementById('epColL').value = t.detalle_col_l || '';
+  document.getElementById('epCamion').value = t.camion || '';
+  document.getElementById('epChofer').value = t.chofer || '';
+  document.getElementById('epAddPhotos').value = '';
+  document.getElementById('editPendingModal').classList.add('open');
+}
+
+async function submitEditPending() {
+  const rowNum = Number(document.getElementById('epRow').value);
+  const files = Array.from(document.getElementById('epAddPhotos').files || []);
+  showLoader('Actualizando viaje en Registro Viajes...');
+  try {
+    const extraPhotos = [];
+    for (let i = 0; i < files.length; i++) {
+      const c = await compressImage(files[i], 1800, 0.84);
+      extraPhotos.push({ name: files[i].name || `extra_${i + 1}.jpg`, base64: c.base64 });
+    }
+
+    await apiCall('update_pending_trip', {
+      row_num: rowNum,
+      updates: {
+        cliente: document.getElementById('epCliente').value.trim().toUpperCase(),
+        numero_guia: document.getElementById('epGuia').value.trim(),
+        contenedor: document.getElementById('epContenedor').value.trim().toUpperCase(),
+        nave: document.getElementById('epNave').value.trim().toUpperCase(),
+        fecha_viaje: document.getElementById('epFechaViaje').value,
+        deposito: document.getElementById('epDeposito').value.trim().toUpperCase(),
+        fecha_devolucion: document.getElementById('epFechaDev').value,
+        valor_neto: Number(document.getElementById('epValor').value) || 0,
+        detalle_col_j: document.getElementById('epColJ').value,
+        detalle_col_l: document.getElementById('epColL').value.trim().toUpperCase(),
+        camion: document.getElementById('epCamion').value.trim().toUpperCase(),
+        chofer: document.getElementById('epChofer').value.trim().toUpperCase()
+      },
+      extra_photos: extraPhotos
+    });
+    closeModal('editPendingModal');
+    showToast('Viaje actualizado correctamente.', 'ok');
+    await loadPendingTrips();
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+async function finalizeInvoice() {
+  const selected = state.pendingTrips.filter((t) => state.selectedPendingRows.has(t.row_num));
+  if (!selected.length) {
+    showToast('Selecciona al menos un viaje.', 'err');
+    return;
+  }
+
+  const invNum = document.getElementById('invNumInput').value.trim();
+  const invDate = document.getElementById('invDateInput').value || todayIso();
+  const folderName = document.getElementById('invFolderInput').value.trim();
+  const fileLabel = document.getElementById('invFileLabelInput').value.trim();
+  const createDraft = document.getElementById('chkCreateDraft').checked;
+  const pdfFile = document.getElementById('invPdfInput').files[0] || null;
+
+  if (!invNum) {
+    showToast('Ingresa el N° de Factura emitida en el SII.', 'err');
+    return;
+  }
+
+  showLoader('Actualizando Registro Viajes, armando PDF de guías y creando borrador en Gmail...');
+  try {
+    let pdfBase64 = null;
+    if (pdfFile) {
+      pdfBase64 = await readFileAsBase64(pdfFile);
+    }
+
+    const res = await apiCall('finalize_invoice', {
+      row_numbers: selected.map((t) => t.row_num),
+      cliente: state.selectedClientFilter,
+      numero_factura: invNum,
+      fecha_factura: invDate,
+      carpeta_drive: folderName,
+      nombre_archivo: fileLabel,
+      pdf_factura_base64: pdfBase64,
+      crear_borrador_gmail: createDraft
+    });
+
+    state.lastInvoiceResult = res;
+    const box = document.getElementById('stage2Success');
+    box.style.display = 'block';
+    box.innerHTML = `
+      <div style="font-weight:700; margin-bottom:6px;">✅ ¡Factura ${escapeHtml(invNum)} procesada por completo!</div>
+      <div class="small" style="line-height:1.6;">
+        • Filas actualizadas en <b>Registro Viajes</b>: <b>${res.filas_actualizadas}</b><br/>
+        • Carpeta Drive: <b>Facturas Sociedad / ${escapeHtml(res.carpeta_usada)}</b><br/>
+        ${res.pdf_factura_url ? `• Factura PDF: <a href="${res.pdf_factura_url}" target="_blank" style="color:var(--primary);">${escapeHtml(res.pdf_factura_name)}</a><br/>` : ''}
+        ${res.pdf_guias_url ? `• Guías PDF (${res.fotos_en_pdf} pág.): <a href="${res.pdf_guias_url}" target="_blank" style="color:var(--primary);">${escapeHtml(res.pdf_guias_name)}</a><br/>` : '• ⚠️ Los viajes seleccionados no tenían fotos guardadas (no se generó PDF de guías).<br/>'}
+        ${res.draft_created ? `• Borrador Gmail creado: <b>${escapeHtml(res.draft_subject)}</b> → <a href="https://mail.google.com/mail/u/0/#drafts" target="_blank" style="color:#86efac;">Abrir Borradores en Gmail</a>` : ''}
+        ${res.draft_warning ? `<br/>• ⚠️ ${escapeHtml(res.draft_warning)}` : ''}
+      </div>
+      <div class="btn-row" style="margin-top:10px;">
+        ${res.pdf_factura_download ? `<a class="btn btn-sm btn-outline" href="${res.pdf_factura_download}" target="_blank">⬇️ Descargar Factura</a>` : ''}
+        ${res.pdf_guias_download ? `<a class="btn btn-sm btn-outline" href="${res.pdf_guias_download}" target="_blank">⬇️ Descargar PDF Guías</a>` : ''}
+      </div>
+    `;
+
+    document.getElementById('invNumInput').value = '';
+    document.getElementById('invPdfInput').value = '';
+    state.invoicedGroups = []; // refrescar pestaña 3
+    showToast(`Factura ${invNum} cerrada y borrador listo.`, 'ok');
+
+    // Recargar lista de pendientes manteniendo visible el cuadro de éxito
+    const resPend = await apiCall('get_pending_trips', {});
+    state.pendingTrips = resPend.pendientes || [];
+    state.selectedPendingRows.clear();
+    const clients = [...new Set(state.pendingTrips.map((t) => t.cliente || 'SIN CLIENTE'))].sort();
+    if (!clients.includes(state.selectedClientFilter)) {
+      state.selectedClientFilter = clients[0] || null;
+    }
+    renderPendingSection();
+    box.style.display = 'block';
+    box.scrollIntoView({ behavior: 'smooth' });
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+/* ========================= ETAPA 3: REPAROS Y NOTAS DE CRÉDITO ========================= */
+async function loadInvoicedHistory() {
+  showLoader('Cargando facturas emitidas e historial de reparos...');
+  try {
+    const res = await apiCall('get_invoiced_history', { limit: 60 });
+    state.invoicedGroups = res.facturas || [];
+    state.reparosLog = res.reparos || [];
+    renderInvoicedHistory();
+    renderReparosLog();
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+function renderInvoicedHistory() {
+  const container = document.getElementById('invoicedListContainer');
+  const q = (document.getElementById('searchInvoiceInput').value || '').trim().toLowerCase();
+
+  const filtered = state.invoicedGroups.filter((g) => {
+    if (!q) return true;
+    const hay = [
+      g.numero_factura,
+      g.cliente,
+      ...(g.viajes || []).map((v) => `${v.numero_guia} ${v.contenedor}`)
+    ]
+      .join(' ')
+      .toLowerCase();
+    return hay.includes(q);
+  });
+
+  if (!filtered.length) {
+    container.innerHTML = '<p class="muted">No se encontraron facturas emitidas con ese filtro.</p>';
+    return;
+  }
+
+  container.innerHTML = filtered
+    .map(
+      (g, idx) => `
+      <div class="pending-item" style="flex-direction:column;">
+        <div class="pending-top" style="width:100%;">
+          <div>
+            <strong>Fact ${escapeHtml(g.numero_factura)} · ${escapeHtml(g.cliente)}</strong>
+            <span class="badge badge-info" style="margin-left:6px;">${g.viajes.length} viaje(s)</span>
+          </div>
+          <span class="money">${formatCLP(g.total_neto)} neto</span>
+        </div>
+        <div class="small muted">
+          Fecha Fact: ${escapeHtml(g.fecha_factura || '-')} · Guías: ${g.viajes.map((v) => escapeHtml(v.numero_guia || 'S/N')).join(', ')}
+        </div>
+        <div class="btn-row" style="margin-top:8px;">
+          <button class="btn btn-sm btn-warning" onclick="openReparoModal('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}')">
+            🛠️ Reparo / Nota de Crédito
+          </button>
+        </div>
+      </div>
+    `
+    )
+    .join('');
+}
+
+function renderReparosLog() {
+  const container = document.getElementById('reparosLogContainer');
+  if (!state.reparosLog.length) {
+    container.innerHTML = '<p class="muted">Aún no hay reparos ni notas de crédito registrados.</p>';
+    return;
+  }
+  container.innerHTML = state.reparosLog
+    .map(
+      (r) => `
+      <div class="pending-item" style="flex-direction:column; gap:4px;">
+        <div class="pending-top" style="width:100%;">
+          <strong>${escapeHtml(r.tipo)} · Fact ${escapeHtml(r.numero_factura)} (${escapeHtml(r.cliente)})</strong>
+          <span class="small muted">${escapeHtml(r.fecha)}</span>
+        </div>
+        <div class="small">
+          ${r.numero_nc ? `NC N° <b>${escapeHtml(r.numero_nc)}</b> · ` : ''}
+          ${r.monto_nc ? `Monto NC Neto: <b>${formatCLP(r.monto_nc)}</b> · ` : ''}
+          ${escapeHtml(r.motivo)}
+        </div>
+        ${r.pdf_nc_url ? `<a class="small" href="${r.pdf_nc_url}" target="_blank" style="color:var(--primary);">📄 Ver PDF Nota de Crédito</a>` : ''}
+      </div>
+    `
+    )
+    .join('');
+}
+
+function openReparoModal(factNum, cliente) {
+  const grp = state.invoicedGroups.find(
+    (g) => String(g.numero_factura) === String(factNum) && String(g.cliente) === String(cliente)
+  );
+  if (!grp) return;
+
+  document.getElementById('reparoModalTitle').textContent = `Reparo / NC — Fact ${factNum} (${cliente})`;
+  document.getElementById('repFactNum').value = factNum;
+  document.getElementById('repCliente').value = cliente;
+  document.getElementById('repTipo').value = 'NOTA_CREDITO_PARCIAL';
+  document.getElementById('repNcNum').value = '';
+  document.getElementById('repFecha').value = todayIso();
+  document.getElementById('repNuevoValor').value = '';
+  document.getElementById('repMontoNc').value = '';
+  document.getElementById('repMotivo').value = '';
+  document.getElementById('repPdfInput').value = '';
+  document.getElementById('repUpdateSheet').checked = true;
+  document.getElementById('repReleaseTrips').checked = true;
+  document.getElementById('repCreateDraft').checked = true;
+
+  const sel = document.getElementById('repTripRow');
+  sel.innerHTML =
+    '<option value="">(Toda la factura / ajuste general)</option>' +
+    (grp.viajes || [])
+      .map(
+        (v) =>
+          `<option value="${v.row_num}">Fila ${v.row_num} · Guía ${escapeHtml(v.numero_guia || 'S/N')} · ${escapeHtml(v.contenedor || '')} · Actual: ${formatCLP(v.valor_neto)}</option>`
+      )
+      .join('');
+
+  onReparoTypeChange();
+  document.getElementById('reparoModal').classList.add('open');
+}
+
+function onReparoTypeChange() {
+  const tipo = document.getElementById('repTipo').value;
+  const isAnulacion = tipo === 'NOTA_CREDITO_ANULACION';
+  const isCorr = tipo === 'CORRECCION_DATOS';
+
+  document.getElementById('repRowWrap').style.display = isAnulacion ? 'none' : 'flex';
+  document.getElementById('repNcNumWrap').style.display = isCorr ? 'none' : 'flex';
+  document.getElementById('repNuevoValorWrap').style.display = isAnulacion ? 'none' : 'flex';
+  document.getElementById('repDifWrap').style.display = isCorr ? 'none' : 'flex';
+  document.getElementById('repPdfWrap').style.display = isCorr ? 'none' : 'flex';
+  document.getElementById('repUpdateSheetWrap').style.display = isAnulacion ? 'none' : 'flex';
+  document.getElementById('repReleaseWrap').style.display = isAnulacion ? 'flex' : 'none';
+  document.getElementById('repDraftWrap').style.display = isCorr ? 'none' : 'flex';
+}
+
+async function submitReparoNc() {
+  const factNum = document.getElementById('repFactNum').value;
+  const cliente = document.getElementById('repCliente').value;
+  const tipo = document.getElementById('repTipo').value;
+  const motivo = document.getElementById('repMotivo').value.trim();
+
+  if (!motivo) {
+    showToast('Indica el motivo del reparo u observación.', 'err');
+    return;
+  }
+
+  const grp = state.invoicedGroups.find(
+    (g) => String(g.numero_factura) === String(factNum) && String(g.cliente) === String(cliente)
+  );
+  const allRows = (grp ? grp.viajes : []).map((v) => v.row_num);
+  const selectedRow = document.getElementById('repTripRow').value
+    ? Number(document.getElementById('repTripRow').value)
+    : null;
+
+  showLoader('Registrando reparo y actualizando Drive/Sheets...');
+  try {
+    let pdfBase64 = null;
+    const pdfFile = document.getElementById('repPdfInput').files[0] || null;
+    if (pdfFile) {
+      pdfBase64 = await readFileAsBase64(pdfFile);
+    }
+
+    const res = await apiCall('register_reparo_nc', {
+      tipo,
+      numero_factura: factNum,
+      cliente,
+      row_num: selectedRow,
+      all_invoice_rows: allRows,
+      numero_nc: document.getElementById('repNcNum').value.trim(),
+      fecha: document.getElementById('repFecha').value || todayIso(),
+      nuevo_valor_neto: document.getElementById('repNuevoValor').value
+        ? Number(document.getElementById('repNuevoValor').value)
+        : null,
+      monto_nc_neto: document.getElementById('repMontoNc').value
+        ? Number(document.getElementById('repMontoNc').value)
+        : null,
+      motivo,
+      actualizar_planilla: document.getElementById('repUpdateSheet').checked,
+      liberar_a_pendientes: document.getElementById('repReleaseTrips').checked,
+      crear_borrador_gmail: document.getElementById('repCreateDraft').checked,
+      pdf_nc_base64: pdfBase64
+    });
+
+    closeModal('reparoModal');
+    state.pendingTrips = []; // refrescar por si liberó viajes
+    showToast(res.message || 'Reparo registrado correctamente.', 'ok');
+    await loadInvoicedHistory();
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}

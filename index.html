@@ -1,0 +1,421 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Guías Transporte — Pardo Ampuero</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <img src="./icon.svg" alt="STP" />
+      <div>
+        <div class="brand-title">Guías Transporte</div>
+        <div class="brand-sub">Soc. Transportes Pardo Ampuero</div>
+      </div>
+    </div>
+    <button id="connPill" class="status-pill" onclick="switchTab('ajustes')">Sin configurar</button>
+  </header>
+
+  <main class="app-main">
+    <div id="setupBanner" class="alert-banner" style="display:none;">
+      <strong>Falta conectar con Google Drive:</strong> ve a <b>Ajustes</b>, pega la URL de tu Google Apps Script y tu PIN para activar la app.
+    </div>
+
+    <!-- ==================== TAB 1: CAPTURAR (ETAPA 1) ==================== -->
+    <section id="tab-capturar" class="tab-panel active">
+      <div class="card">
+        <div class="card-title">
+          <span>1. Fotografiar Guías y Reversos</span>
+          <span id="queueCount" class="badge badge-info">0 fotos</span>
+        </div>
+        <p class="muted" style="margin:0;">
+          Toma foto primero de la <b>Guía / EIR</b> y luego de su <b>Reverso manuscrito</b> (cliente, valor y chofer). Las fotos se comprimen automáticamente para subir rápido y quedar listas para el PDF final.
+        </p>
+
+        <input id="inputCamera" type="file" accept="image/*" capture="environment" style="display:none" />
+        <input id="inputGallery" type="file" accept="image/*" multiple style="display:none" />
+
+        <div class="capture-grid">
+          <button class="btn btn-primary capture-btn" onclick="document.getElementById('inputCamera').click()">
+            <span class="icon">📷</span>
+            <span>Tomar Foto</span>
+          </button>
+          <button class="btn btn-outline capture-btn" onclick="document.getElementById('inputGallery').click()">
+            <span class="icon">🖼️</span>
+            <span>Galería (varias)</span>
+          </button>
+        </div>
+
+        <div id="photoQueue" class="photo-queue"></div>
+
+        <div id="queueControls" class="btn-row" style="margin-top:12px; display:none;">
+          <button class="btn btn-primary" style="flex:1;" onclick="analyzePhotos()">✨ Analizar con IA</button>
+          <button class="btn btn-outline" onclick="clearPhotoQueue()">Limpiar</button>
+        </div>
+      </div>
+
+      <div id="extractedSection" style="display:none;">
+        <div class="card">
+          <div class="card-title">
+            <span>2. Revisión y Cuadre de Viajes</span>
+            <button class="btn btn-sm btn-outline" onclick="recalculateExtracted()">🔄 Recalcular</button>
+          </div>
+          <div id="extractedSummary" class="muted" style="margin-bottom:10px;"></div>
+          <div id="unassignedBox"></div>
+          <div id="extractedTripsList"></div>
+
+          <label class="checkbox-row">
+            <input type="checkbox" id="chkSaveYellow" />
+            <span>Incluir también viajes en <b>AMARILLO</b> (por ejemplo, sin EIR o con alerta menor)</span>
+          </label>
+
+          <button class="btn btn-success btn-block" onclick="savePendingTrips()">
+            💾 Guardar en Registro Viajes (Pendientes) + Fotos en Drive
+          </button>
+        </div>
+      </div>
+
+      <div id="stage1Success" class="success-box" style="display:none;"></div>
+    </section>
+
+    <!-- ==================== TAB 2: FACTURAR (ETAPA 2) ==================== -->
+    <section id="tab-facturar" class="tab-panel">
+      <div class="card">
+        <div class="card-title">
+          <span>Pendientes por Facturar</span>
+          <button class="btn btn-sm btn-outline" onclick="loadPendingTrips()">🔄 Actualizar</button>
+        </div>
+        <p class="muted" style="margin:0;">
+          Selecciona un cliente y marca los viajes que vas a facturar ahora (todos juntos o por separado).
+        </p>
+
+        <div id="pendingClientChips" class="chips"></div>
+        <div id="pendingListContainer">
+          <p class="muted">Presiona "Actualizar" o ingresa guías en la pestaña Capturar.</p>
+        </div>
+      </div>
+
+      <div id="billingBox" class="card" style="display:none;">
+        <div class="card-title">
+          <span id="billingClientTitle">Facturación SII</span>
+          <span id="billingCountBadge" class="badge badge-info">0 viajes</span>
+        </div>
+
+        <div class="summary-box">
+          <div class="totals-grid">
+            <div class="total-cell">
+              <div class="lbl">NETO</div>
+              <div class="val" id="totNeto">$0</div>
+            </div>
+            <div class="total-cell">
+              <div class="lbl">IVA 19%</div>
+              <div class="val" id="totIva">$0</div>
+            </div>
+            <div class="total-cell">
+              <div class="lbl">TOTAL</div>
+              <div class="val" id="totTotal" style="color:var(--primary);">$0</div>
+            </div>
+          </div>
+
+          <div class="small muted" style="margin-bottom:4px;">Detalle sugerido para SII gratuito:</div>
+          <pre id="glosaSiiText" class="glosa-pre"></pre>
+          <button class="btn btn-sm btn-outline btn-block" onclick="copyGlosaSii()">📋 Copiar detalle para SII</button>
+        </div>
+
+        <div class="divider"></div>
+        <div class="card-title"><span>Cerrar Factura Emitida en SII</span></div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label>N° Factura SII *</label>
+            <input id="invNumInput" type="text" inputmode="numeric" placeholder="Ej. 1467" oninput="updateInvoicePreview()" />
+          </div>
+          <div class="field">
+            <label>Fecha Factura *</label>
+            <input id="invDateInput" type="date" />
+          </div>
+          <div class="field">
+            <label>Carpeta Drive Cliente</label>
+            <input id="invFolderInput" type="text" placeholder="Ej. Ral" />
+          </div>
+          <div class="field">
+            <label>Nombre en archivo PDF</label>
+            <input id="invFileLabelInput" type="text" placeholder="Ej. Ral o Inversep" oninput="updateInvoicePreview()" />
+          </div>
+          <div class="field full">
+            <label>PDF Factura descargado del SII (opcional si solo quieres guardar guías)</label>
+            <input id="invPdfInput" type="file" accept="application/pdf" />
+          </div>
+        </div>
+
+        <div id="invFileNamesPreview" class="small muted" style="margin-top:8px;"></div>
+
+        <label class="checkbox-row" style="margin-top:10px;">
+          <input type="checkbox" id="chkCreateDraft" checked />
+          <span>Crear <b>borrador listo en Gmail</b> con factura + PDF de guías adjuntos</span>
+        </label>
+        <div id="invEmailPreview" class="small muted" style="margin-bottom:12px;"></div>
+
+        <button class="btn btn-success btn-block" onclick="finalizeInvoice()">
+          ✅ Guardar Factura, Armar PDF Guías y Crear Borrador
+        </button>
+      </div>
+
+      <div id="stage2Success" class="success-box" style="display:none;"></div>
+    </section>
+
+    <!-- ==================== TAB 3: REPAROS Y NC ==================== -->
+    <section id="tab-reparos" class="tab-panel">
+      <div class="card">
+        <div class="card-title">
+          <span>Facturas Emitidas — Reparos y Notas de Crédito</span>
+          <button class="btn btn-sm btn-outline" onclick="loadInvoicedHistory()">🔄 Actualizar</button>
+        </div>
+        <p class="muted" style="margin:0 0 10px;">
+          Si hubo un error de valor, datos o necesitas emitir una Nota de Crédito, busca la factura aquí y registra el reparo.
+        </p>
+        <div class="field">
+          <input id="searchInvoiceInput" type="text" placeholder="Buscar por N° Factura, cliente, guía o contenedor..." oninput="renderInvoicedHistory()" />
+        </div>
+        <div id="invoicedListContainer" style="margin-top:12px;">
+          <p class="muted">Presiona "Actualizar" para cargar las facturas emitidas.</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><span>Historial de Reparos y Notas de Crédito</span></div>
+        <div id="reparosLogContainer">
+          <p class="muted">Aún no hay reparos registrados.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: AJUSTES ==================== -->
+    <section id="tab-ajustes" class="tab-panel">
+      <div class="card">
+        <div class="card-title"><span>Conexión con Google Drive / Apps Script</span></div>
+        <p class="muted" style="margin:0 0 10px;">
+          Estos datos se guardan solo en tu teléfono/navegador (nunca se suben a GitHub).
+        </p>
+        <div class="form-grid">
+          <div class="field full">
+            <label>URL de tu Web App (Google Apps Script)</label>
+            <input id="cfgUrl" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+          </div>
+          <div class="field full">
+            <label>PIN de acceso personal</label>
+            <input id="cfgPin" type="password" placeholder="Tu clave configurada en Apps Script" />
+          </div>
+        </div>
+        <div class="btn-row" style="margin-top:12px;">
+          <button class="btn btn-primary" style="flex:1;" onclick="saveConnectionSettings()">💾 Guardar y Probar</button>
+        </div>
+        <div id="connDetails" class="small muted" style="margin-top:10px;"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Directorio de Clientes (Carpetas y Correos)</span>
+          <button class="btn btn-sm btn-outline" onclick="addClientConfigRow()">+ Cliente</button>
+        </div>
+        <p class="muted" style="margin:0 0 10px;">
+          Configura la carpeta en <b>Facturas Sociedad</b> y los correos destinatarios de cada cliente (separados por coma). Se sincroniza con la pestaña <code>App_Config_Clientes</code> de tu Google Sheet.
+        </p>
+        <div id="clientConfigList"></div>
+        <button class="btn btn-success btn-block" onclick="saveClientConfigs()">💾 Guardar Directorio en Google Sheets</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Bottom Navigation -->
+  <nav class="bottom-nav">
+    <button class="nav-btn active" data-tab="capturar" onclick="switchTab('capturar')">
+      <span class="ico">📷</span>
+      <span>Capturar</span>
+    </button>
+    <button class="nav-btn" data-tab="facturar" onclick="switchTab('facturar')">
+      <span class="ico">🧾</span>
+      <span>Facturar</span>
+    </button>
+    <button class="nav-btn" data-tab="reparos" onclick="switchTab('reparos')">
+      <span class="ico">🛠️</span>
+      <span>Reparos/NC</span>
+    </button>
+    <button class="nav-btn" data-tab="ajustes" onclick="switchTab('ajustes')">
+      <span class="ico">⚙️</span>
+      <span>Ajustes</span>
+    </button>
+  </nav>
+
+  <!-- Modal: Lightbox Foto -->
+  <div id="lightboxModal" class="modal-backdrop" onclick="closeModal('lightboxModal')">
+    <div class="modal" style="max-width:780px;" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 id="lightboxTitle">Foto</h3>
+        <button class="close-x" onclick="closeModal('lightboxModal')">&times;</button>
+      </div>
+      <img id="lightboxImg" class="lightbox-img" src="" alt="Documento" />
+    </div>
+  </div>
+
+  <!-- Modal: Editar / Reparo previo de viaje pendiente -->
+  <div id="editPendingModal" class="modal-backdrop" onclick="closeModal('editPendingModal')">
+    <div class="modal" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3>Editar Viaje Pendiente (Reparo Previo)</h3>
+        <button class="close-x" onclick="closeModal('editPendingModal')">&times;</button>
+      </div>
+      <input type="hidden" id="epRow" />
+      <div class="form-grid">
+        <div class="field">
+          <label>Cliente</label>
+          <input id="epCliente" type="text" />
+        </div>
+        <div class="field">
+          <label>N° Guía</label>
+          <input id="epGuia" type="text" />
+        </div>
+        <div class="field">
+          <label>Contenedor</label>
+          <input id="epContenedor" type="text" />
+        </div>
+        <div class="field">
+          <label>Nave</label>
+          <input id="epNave" type="text" />
+        </div>
+        <div class="field">
+          <label>Fecha Viaje</label>
+          <input id="epFechaViaje" type="date" />
+        </div>
+        <div class="field">
+          <label>Depósito</label>
+          <input id="epDeposito" type="text" />
+        </div>
+        <div class="field">
+          <label>Fecha Devolución</label>
+          <input id="epFechaDev" type="date" />
+        </div>
+        <div class="field">
+          <label>Valor Viaje Neto (CLP)</label>
+          <input id="epValor" type="number" />
+        </div>
+        <div class="field">
+          <label>Etiqueta (Col J)</label>
+          <select id="epColJ">
+            <option value="">(Vacío)</option>
+            <option value="POR PAGAR">POR PAGAR</option>
+            <option value="PORTEO">PORTEO</option>
+            <option value="SIN IVA">SIN IVA</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Detalle Adicional (Col L)</label>
+          <input id="epColL" type="text" placeholder="Ej. 30MIL ESTADIA" />
+        </div>
+        <div class="field">
+          <label>Camión</label>
+          <input id="epCamion" type="text" />
+        </div>
+        <div class="field">
+          <label>Chofer</label>
+          <input id="epChofer" type="text" />
+        </div>
+        <div class="field full">
+          <label>Agregar fotos adicionales a este viaje (opcional)</label>
+          <input id="epAddPhotos" type="file" accept="image/*" multiple />
+        </div>
+      </div>
+      <div class="btn-row" style="margin-top:14px;">
+        <button class="btn btn-primary" style="flex:1;" onclick="submitEditPending()">💾 Guardar Cambios</button>
+        <button class="btn btn-outline" onclick="closeModal('editPendingModal')">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Reparo / Nota de Crédito sobre Factura Emitida -->
+  <div id="reparoModal" class="modal-backdrop" onclick="closeModal('reparoModal')">
+    <div class="modal" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 id="reparoModalTitle">Registrar Reparo / Nota de Crédito</h3>
+        <button class="close-x" onclick="closeModal('reparoModal')">&times;</button>
+      </div>
+      <input type="hidden" id="repFactNum" />
+      <input type="hidden" id="repCliente" />
+
+      <div class="form-grid">
+        <div class="field full">
+          <label>Tipo de Reparo</label>
+          <select id="repTipo" onchange="onReparoTypeChange()">
+            <option value="NOTA_CREDITO_PARCIAL">Nota de Crédito — Ajuste de valor (parcial)</option>
+            <option value="NOTA_CREDITO_ANULACION">Nota de Crédito — Anulación total de factura</option>
+            <option value="CORRECCION_DATOS">Corrección directa de datos en planilla (sin NC)</option>
+          </select>
+        </div>
+        <div class="field full" id="repRowWrap">
+          <label>Viaje afectado (para actualizar valor o detalle)</label>
+          <select id="repTripRow"></select>
+        </div>
+        <div class="field" id="repNcNumWrap">
+          <label>N° Nota de Crédito SII</label>
+          <input id="repNcNum" type="text" inputmode="numeric" placeholder="Ej. 112" />
+        </div>
+        <div class="field">
+          <label>Fecha Reparo / NC</label>
+          <input id="repFecha" type="date" />
+        </div>
+        <div class="field" id="repNuevoValorWrap">
+          <label>Nuevo Valor Viaje Neto (CLP)</label>
+          <input id="repNuevoValor" type="number" placeholder="Dejar vacío si no cambia" />
+        </div>
+        <div class="field" id="repDifWrap">
+          <label>Monto Nota de Crédito Neto (CLP)</label>
+          <input id="repMontoNc" type="number" placeholder="Ej. 30000" />
+        </div>
+        <div class="field full">
+          <label>Motivo / Observación *</label>
+          <textarea id="repMotivo" placeholder="Ej. Error en valor flete entregado, se ajusta de $350.000 a $320.000 según acuerdo con cliente."></textarea>
+        </div>
+        <div class="field full" id="repPdfWrap">
+          <label>PDF Nota de Crédito del SII (opcional — se guarda en carpeta del cliente)</label>
+          <input id="repPdfInput" type="file" accept="application/pdf" />
+        </div>
+      </div>
+
+      <label class="checkbox-row" id="repUpdateSheetWrap">
+        <input type="checkbox" id="repUpdateSheet" checked />
+        <span>Actualizar valor y anotar referencia de NC en <b>Registro Viajes</b></span>
+      </label>
+      <label class="checkbox-row" id="repReleaseWrap" style="display:none;">
+        <input type="checkbox" id="repReleaseTrips" checked />
+        <span>Devolver los viajes de esta factura a <b>Pendientes por Facturar</b> (borra N° y Fecha Fact)</span>
+      </label>
+      <label class="checkbox-row" id="repDraftWrap">
+        <input type="checkbox" id="repCreateDraft" checked />
+        <span>Crear <b>borrador en Gmail</b> al cliente adjuntando la Nota de Crédito</span>
+      </label>
+
+      <div class="btn-row" style="margin-top:14px;">
+        <button class="btn btn-warning" style="flex:1;" onclick="submitReparoNc()">🛠️ Registrar Reparo</button>
+        <button class="btn btn-outline" onclick="closeModal('reparoModal')">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Loader & Toast -->
+  <div id="loaderOverlay" class="loader-overlay">
+    <div class="spinner"></div>
+    <div id="loaderText" style="font-weight:600;">Procesando...</div>
+  </div>
+  <div id="toast" class="toast"></div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
