@@ -578,7 +578,17 @@ function renderTripCardHtml(t, idx) {
         </div>
         <div class="field">
           <label>Chofer</label>
-          <input type="text" list="dlChoferes" value="${escapeHtml(t.chofer || '')}" onchange="updateExtractedChofer(${idx}, this.value)" />
+          <select onchange="updateExtractedChofer(${idx}, this.value, this)">
+            ${(() => {
+              const cur = String(t.chofer || '').trim().toUpperCase();
+              const base = (state.catalog.choferes || []).slice();
+              if (cur && !base.includes(cur)) base.unshift(cur);
+              const opts = [`<option value="">(Seleccionar)</option>`]
+                .concat(base.map((ch) => `<option value="${escapeHtml(ch)}" ${cur === ch ? 'selected' : ''}>${escapeHtml(ch)}</option>`))
+                .concat([`<option value="__OTRO__">➕ Otro (escribir)...</option>`]);
+              return opts.join('');
+            })()}
+          </select>
         </div>
         <div class="field">
           <label>Etiqueta (Col J)</label>
@@ -608,8 +618,21 @@ function updateExtractedContainer(idx, val) {
   if (state.extractedTrips[idx].tiene_eir) state.extractedTrips[idx].contenedor_eir = val;
 }
 
-function updateExtractedChofer(idx, val) {
-  state.extractedTrips[idx].chofer = val;
+function updateExtractedChofer(idx, val, selectEl) {
+  let finalVal = val;
+  if (val === '__OTRO__') {
+    const custom = prompt('Escribe el nombre del chofer:');
+    if (custom && custom.trim()) {
+      finalVal = custom.trim().toUpperCase();
+      state.extractedTrips[idx].chofer = finalVal;
+      state.extractedTrips[idx].chofer_editado = true;
+      renderExtractedTrips();
+      return;
+    }
+    if (selectEl) selectEl.value = String(state.extractedTrips[idx].chofer || '').trim().toUpperCase();
+    return;
+  }
+  state.extractedTrips[idx].chofer = finalVal;
   state.extractedTrips[idx].chofer_editado = true;
 }
 
