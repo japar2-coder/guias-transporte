@@ -744,6 +744,7 @@ function renderPendingSection() {
     .join('');
 
   const filtered = state.pendingTrips.filter((t) => (t.cliente || 'SIN CLIENTE') === state.selectedClientFilter);
+  const selectedForClient = filtered.filter((t) => state.selectedPendingRows.has(t.row_num));
 
   listEl.innerHTML = `
     <div class="btn-row" style="margin-bottom:10px; justify-content:space-between; align-items:center;">
@@ -751,6 +752,7 @@ function renderPendingSection() {
       <div class="btn-row">
         <button class="btn btn-sm btn-outline" onclick="selectAllPendingForClient(true)">Marcar todos</button>
         <button class="btn btn-sm btn-outline" onclick="selectAllPendingForClient(false)">Ninguno</button>
+        <button class="btn btn-sm btn-danger" onclick="deleteSelectedPendingTrips()" ${selectedForClient.length === 0 ? 'disabled' : ''}>🗑️ Eliminar${selectedForClient.length ? ` (${selectedForClient.length})` : ''}</button>
       </div>
     </div>
     ${filtered
@@ -806,6 +808,37 @@ function togglePendingRow(rowNum, isChecked) {
   if (isChecked) state.selectedPendingRows.add(rowNum);
   else state.selectedPendingRows.delete(rowNum);
   renderPendingSection();
+}
+
+async function deleteSelectedPendingTrips() {
+  const selected = state.pendingTrips.filter((t) => state.selectedPendingRows.has(t.row_num));
+  if (!selected.length) {
+    showToast('Marca al menos un viaje para eliminar.', 'err');
+    return;
+  }
+
+  const guiasList = selected.map((t) => `• Guía ${t.numero_guia || 'S/N'} (${t.contenedor || 'S/N'})`).join('\n');
+  const ok = confirm(
+    `¿Eliminar ${selected.length} viaje(s) pendiente(s) de Registro Viajes y enviar sus fotos a la papelera de Google Drive?\n\n${guiasList}`
+  );
+  if (!ok) return;
+
+  showLoader(`Eliminando ${selected.length} registro(s)...`);
+  try {
+    const res = await apiCall('delete_pending_trips', {
+      row_numbers: selected.map((t) => t.row_num)
+    });
+    state.selectedPendingRows.clear();
+    await loadPendingTrips();
+    showToast(
+      `Eliminados ${res.eliminados || 0} registro(s) y ${res.fotos_eliminadas || 0} foto(s) enviadas a la papelera de Drive.`,
+      'ok'
+    );
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
 }
 
 function updateBillingBox() {
