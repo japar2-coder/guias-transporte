@@ -815,6 +815,7 @@ function renderPendingSection() {
 function selectPendingClient(cliente) {
   state.selectedClientFilter = cliente;
   state.selectedPendingRows.clear();
+  state.siiFormatMode = 'auto';
   renderPendingSection();
 }
 
@@ -888,11 +889,7 @@ function updateBillingBox() {
   document.getElementById('totIva').textContent = formatCLP(iva);
   document.getElementById('totTotal').textContent = formatCLP(total);
 
-  const glosaLines = selected.map((t) => {
-    const extra = t.detalle_col_l ? ` (${t.detalle_col_l})` : '';
-    return `Flete Guía N° ${t.numero_guia || 'S/N'} / Contenedor ${t.contenedor || 'S/N'}${extra} — Neto: ${formatCLP(t.valor_neto)}`;
-  });
-  document.getElementById('glosaSiiText').textContent = glosaLines.join('\n');
+  renderSiiCopyPanel(selected);
 
   // Solo pre-llenar si el cliente cambió o está vacío
   const folderInput = document.getElementById('invFolderInput');
@@ -926,12 +923,185 @@ function updateInvoicePreview() {
   `;
 }
 
-async function copyGlosaSii() {
-  const txt = document.getElementById('glosaSiiText').textContent;
+function formatContainerSii(raw) {
+  const cleaned = String(raw || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  const m = cleaned.match(/^([A-Z]{4})(\d{6})(\d)$/);
+  if (m) return `${m[1]} ${m[2]}-${m[3]}`;
+  return String(raw || '').replace(/\./g, '').trim().toUpperCase();
+}
+
+function formatGuiaLineSii(t) {
+  const guia = String(t.numero_guia || 'S/N').trim();
+  const cont = formatContainerSii(t.contenedor || '');
+  return cont ? `GUIA ${guia} ${cont}` : `GUIA ${guia}`;
+}
+
+function parseAdicionalFromColL(colL) {
+  const txt = String(colL || '').trim().toUpperCase();
+  if (!txt || txt.startsWith('ANULADA') || txt.startsWith('[NC')) return 0;
+  const mMil = txt.match(/(?:^|\s|\+)(\d{1,3})\s*MIL\b/);
+  if (mMil) return parseInt(mMil[1], 10) * 1000;
+  const mNum = txt.match(/(?:^|\s|\+|\$)(\d{1,3}(?:\.\d{3})+|\d{4,6})\b/);
+  if (mNum) return parseInt(mNum[1].replace(/\./g, ''), 10) || 0;
+  return 0;
+}
+
+function setSiiFormatMode(mode) {
+  state.siiFormatMode = mode;
+  const selected = state.pendingTrips.filter((t) => state.selectedPendingRows.has(t.row_num));
+  if (selected.length) renderSiiCopyPanel(selected);
+}
+
+function renderSiiCopyPanel(selected) {
+  const panel = document.getElementById('siiCopyPanel');
+  if (!panel) return;
+
+  const items = selected.map((t) => {
+    const valorNeto = Math.round(Number(t.valor_neto) || 0);
+    const parsedAdd = parseAdicionalFromColL(t.detalle_col_l);
+    const adicional = parsedAdd > 0 && parsedAdd < valorNeto ? parsedAdd : 0;
+    const fleteBase = valorNeto - adicional;
+    return {
+      trip: t,
+      linea: formatGuiaLineSii(t),
+      valorNeto,
+      adicional,
+      fleteBase
+    };
+  });
+
+  const uniqueBases = [...new Set(items.map((x) => x.fleteBase))];
+  const canGroup = items.length >= 2 && uniqueBases.length === 1 && uniqueBases[0] > 0;
+  const mode = state.siiFormatMode === 'linea' ? 'linea' : (canGroup ? 'grupal' : 'linea');
+
+  state._siiCopyValues = {};
+  let copyIdx = 0;
+  const regCopy = (val) => {
+    const key = 'c' + (++copyIdx);
+    state._siiCopyValues[key] = String(val);
+    return key;
+  };
+
+  const toggleHtml = canGroup
+    ? `<div class="btn-row">
+         <button class="btn btn-sm ${mode === 'grupal' ? 'btn-primary' : 'btn-outline'}" onclick="setSiiFormatMode('grupal')">Grupal</button>
+         <button class="btn btn-sm ${mode === 'linea' ? 'btn-primary' : 'btn-outline'}" onclick="setSiiFormatMode('linea')">Por línea</button>
+       </div>`
+    : '';
+
+  if (mode === 'grupal') {
+    const unitPrice = uniqueBases[0];
+    const totalEstadias = items.reduce((s, x) => s + x.adicional, 0);
+    const bloqueGuias = items.map((x) => x.linea).join('\n');
+
+    const kNom = regCopy('VIAJES REALIZADOS');
+    const kPrecio = regCopy(unitPrice);
+    const kDesc = regCopy(bloqueGuias);
+
+    let html = `
+      <div class="sii-head">
+        <span class="small muted">Formato SII (<b>Grupal · mismo valor</b>):</span>
+        ${toggleHtml}
+      </div>
+      <div class="sii-row">
+        <div class="sii-row-top">
+          <span class="sii-code">VIAJES REALIZADOS</span>
+          <button class="btn btn-sm btn-outline" onclick="copySiiKey('${kNom}', this)">📋 Copiar Nombre</button>
+        </div>
+        <div class="sii-meta">
+          <span>Descrip.: <b>☑ Sí</b></span>
+          <span>Cantidad: <b>${items.length}</b></span>
+          <span>Precio: <b>${unitPrice}</b></span>
+          <button class="btn btn-sm btn-outline" onclick="copySiiKey('${kPrecio}', this)">📋 Precio</button>
+        </div>
+        <pre class="glosa-pre" style="margin-top:8px;">${escapeHtml(bloqueGuias)}</pre>
+        <button class="btn btn-sm btn-primary btn-block" onclick="copySiiKey('${kDesc}', this)">📋 Copiar Descrip. (${items.length} guías)</button>
+      </div>
+    `;
+
+    if (totalEstadias > 0) {
+      const kEstNom = regCopy('Suma Total Estadias');
+      const kEstPre = regCopy(totalEstadias);
+      html += `
+        <div class="sii-row">
+          <div class="sii-row-top">
+            <span class="sii-code">Suma Total Estadias</span>
+            <button class="btn btn-sm btn-outline" onclick="copySiiKey('${kEstNom}', this)">📋 Copiar Nombre</button>
+          </div>
+          <div class="sii-meta">
+            <span>Descrip.: <b>☐ No</b></span>
+            <span>Cantidad: <b>1</b></span>
+            <span>Precio: <b>${totalEstadias}</b></span>
+            <button class="btn btn-sm btn-outline" onclick="copySiiKey('${kEstPre}', this)">📋 Precio</button>
+          </div>
+        </div>
+      `;
+    }
+
+    panel.innerHTML = html;
+    return;
+  }
+
+  // Modo individual o varios viajes con valores distintos (1 línea SII por viaje)
+  const rowsHtml = items
+    .map((it) => {
+      const kLin = regCopy(it.linea);
+      const kPre = regCopy(it.valorNeto);
+      const nota = it.trip.detalle_col_l ? `<span>Detalle: <b>${escapeHtml(it.trip.detalle_col_l)}</b></span>` : '';
+      return `
+        <div class="sii-row">
+          <div class="sii-row-top">
+            <span class="sii-code">${escapeHtml(it.linea)}</span>
+            <button class="btn btn-sm btn-outline" onclick="copySiiKey('${kLin}', this)">📋 Copiar</button>
+          </div>
+          <div class="sii-meta">
+            <span>Cantidad: <b>1</b></span>
+            <span>Precio: <b>${it.valorNeto}</b></span>
+            <button class="btn btn-sm btn-outline" onclick="copySiiKey('${kPre}', this)">📋 Precio</button>
+            ${nota}
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  panel.innerHTML = `
+    <div class="sii-head">
+      <span class="small muted">Formato SII (<b>1 línea por viaje</b> · Descrip. ☐ No):</span>
+      ${toggleHtml}
+    </div>
+    ${rowsHtml}
+  `;
+}
+
+async function copySiiKey(key, btnEl) {
+  const txt = (state._siiCopyValues && state._siiCopyValues[key]) || '';
+  if (!txt) return;
+  let copied = false;
   try {
     await navigator.clipboard.writeText(txt);
-    showToast('Detalle copiado. Pégalo en el SII gratuito.', 'ok');
+    copied = true;
   } catch {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = txt;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      copied = document.execCommand('copy');
+      document.body.removeChild(ta);
+    } catch {}
+  }
+
+  if (copied) {
+    if (btnEl) {
+      btnEl.classList.add('btn-copied');
+      if (!btnEl.dataset.origLabel) btnEl.dataset.origLabel = btnEl.textContent;
+      btnEl.textContent = '✅ Copiado';
+    }
+    showToast('Copiado al portapapeles.', 'ok');
+  } else {
     showToast('No se pudo copiar automáticamente; selecciona el texto manualmente.', 'err');
   }
 }
