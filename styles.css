@@ -816,3 +816,26 @@ textarea {
   border-color: #22c55e !important;
   color: #4ade80 !important;
 }
+
+.btn-primary.btn-copied {
+  background: #16a34a !important;
+  border-color: #22c55e !important;
+  color: #ffffff !important;
+}
+
+.sii-rut-row {
+  border-color: rgba(56, 189, 248, 0.35);
+  margin-bottom: 10px;
+}
+
+.rut-dv-pill {
+  display: inline-block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 14px;
+  font-weight: 800;
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  border-radius: 6px;
+  padding: 2px 8px;
+}

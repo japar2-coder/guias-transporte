@@ -209,7 +209,8 @@ function getClientConfig(clienteName) {
     correos_para: '',
     correos_cc: '',
     modo_default: 'individual',
-    notas: ''
+    notas: '',
+    rut: ''
   };
 }
 
@@ -246,6 +247,10 @@ function renderClientConfigs() {
             <input type="text" value="${escapeHtml(c.nombre_archivo)}" onchange="state.catalog.client_configs[${idx}].nombre_archivo = this.value.trim()" />
           </div>
           <div class="field full">
+            <label>RUT Facturación SII (ej. 76.346.702-3)</label>
+            <input type="text" placeholder="Ej. 76.346.702-3" value="${escapeHtml(c.rut || '')}" onchange="state.catalog.client_configs[${idx}].rut = this.value.trim()" />
+          </div>
+          <div class="field full">
             <label>Correos Para (separados por coma)</label>
             <input type="text" placeholder="correo1@empresa.cl, correo2@empresa.cl" value="${escapeHtml(c.correos_para)}" onchange="state.catalog.client_configs[${idx}].correos_para = this.value.trim()" />
           </div>
@@ -268,7 +273,8 @@ function addClientConfigRow() {
     correos_para: '',
     correos_cc: '',
     modo_default: 'individual',
-    notas: ''
+    notas: '',
+    rut: ''
   });
   renderClientConfigs();
 }
@@ -952,9 +958,21 @@ function setSiiFormatMode(mode) {
   if (selected.length) renderSiiCopyPanel(selected);
 }
 
+function parseRutSii(raw) {
+  const clean = String(raw || '').replace(/[^0-9kK]/g, '').toUpperCase();
+  if (clean.length < 2) return null;
+  const body = clean.slice(0, -1);
+  const dv = clean.slice(-1);
+  return { body, dv };
+}
+
 function renderSiiCopyPanel(selected) {
   const panel = document.getElementById('siiCopyPanel');
   if (!panel) return;
+
+  const cliente = state.selectedClientFilter || selected[0].cliente || '';
+  const cfg = getClientConfig(cliente);
+  const rutInfo = parseRutSii(cfg.rut);
 
   const items = selected.map((t) => {
     const valorNeto = Math.round(Number(t.valor_neto) || 0);
@@ -982,6 +1000,33 @@ function renderSiiCopyPanel(selected) {
     return key;
   };
 
+  let rutHtml = '';
+  if (rutInfo) {
+    const kRutBody = regCopy(rutInfo.body);
+    rutHtml = `
+      <div class="sii-row sii-rut-row">
+        <div class="sii-row-top">
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span class="small muted">RUT Receptor:</span>
+            <span class="sii-code">${escapeHtml(rutInfo.body)}</span>
+            <span class="muted">-</span>
+            <span class="rut-dv-pill">${escapeHtml(rutInfo.dv)}</span>
+          </div>
+          <button class="btn btn-sm btn-outline" onclick="copySiiKey('${kRutBody}', this)">📋 Copiar RUT</button>
+        </div>
+      </div>
+    `;
+  } else {
+    rutHtml = `
+      <div class="sii-row sii-rut-row">
+        <div class="sii-row-top">
+          <span class="small muted">RUT Receptor: <i>sin configurar para ${escapeHtml(cliente)}</i></span>
+          <button class="btn btn-sm btn-outline" onclick="switchTab('ajustes')">⚙️ Agregar RUT</button>
+        </div>
+      </div>
+    `;
+  }
+
   const toggleHtml = canGroup
     ? `<div class="btn-row">
          <button class="btn btn-sm ${mode === 'grupal' ? 'btn-primary' : 'btn-outline'}" onclick="setSiiFormatMode('grupal')">Grupal</button>
@@ -999,6 +1044,7 @@ function renderSiiCopyPanel(selected) {
     const kDesc = regCopy(bloqueGuias);
 
     let html = `
+      ${rutHtml}
       <div class="sii-head">
         <span class="small muted">Formato SII (<b>Grupal · mismo valor</b>):</span>
         ${toggleHtml}
@@ -1066,6 +1112,7 @@ function renderSiiCopyPanel(selected) {
     .join('');
 
   panel.innerHTML = `
+    ${rutHtml}
     <div class="sii-head">
       <span class="small muted">Formato SII (<b>1 línea por viaje</b> · Descrip. ☐ No):</span>
       ${toggleHtml}
