@@ -606,7 +606,17 @@ function renderTripCardHtml(t, idx) {
       <div class="form-grid cols-3">
         <div class="field">
           <label>Cliente</label>
-          <input type="text" list="dlClientes" value="${escapeHtml(t.cliente || '')}" onchange="updateExtractedField(${idx}, 'cliente_raw', this.value)" />
+          <select onchange="updateExtractedCliente(${idx}, this.value, this)">
+            ${(() => {
+              const cur = String(t.cliente || '').trim().toUpperCase();
+              const base = getAllClientesOptions();
+              if (cur && !base.includes(cur)) base.unshift(cur);
+              return [`<option value="">(Seleccionar)</option>`]
+                .concat(base.map((cl) => `<option value="${escapeHtml(cl)}" ${cur === cl ? 'selected' : ''}>${escapeHtml(cl)}</option>`))
+                .concat([`<option value="__OTRO__">➕ Otro (escribir)...</option>`])
+                .join('');
+            })()}
+          </select>
         </div>
         <div class="field">
           <label>N° Guía</label>
@@ -688,6 +698,33 @@ function updateExtractedField(idx, field, val) {
 function updateExtractedContainer(idx, val) {
   state.extractedTrips[idx].contenedor_guia = val;
   if (state.extractedTrips[idx].tiene_eir) state.extractedTrips[idx].contenedor_eir = val;
+}
+
+function getAllClientesOptions() {
+  const set = new Set(state.catalog.clientes || []);
+  (state.catalog.client_configs || []).forEach((c) => {
+    const nm = String(c.cliente || '').trim().toUpperCase();
+    if (nm) set.add(nm);
+  });
+  return [...set].sort();
+}
+
+function updateExtractedCliente(idx, val, selectEl) {
+  let finalVal = val;
+  if (val === '__OTRO__') {
+    const custom = prompt('Escribe el nombre del cliente:');
+    if (custom && custom.trim()) {
+      finalVal = custom.trim().toUpperCase();
+      state.extractedTrips[idx].cliente_raw = finalVal;
+      state.extractedTrips[idx].cliente = finalVal;
+      renderExtractedTrips();
+      return;
+    }
+    if (selectEl) selectEl.value = String(state.extractedTrips[idx].cliente || '').trim().toUpperCase();
+    return;
+  }
+  state.extractedTrips[idx].cliente_raw = finalVal;
+  state.extractedTrips[idx].cliente = finalVal;
 }
 
 function updateExtractedChofer(idx, val, selectEl) {
@@ -1355,7 +1392,7 @@ function openEditPendingModal(rowNum) {
   const t = state.pendingTrips.find((x) => x.row_num === rowNum);
   if (!t) return;
   document.getElementById('epRow').value = t.row_num;
-  document.getElementById('epCliente').value = t.cliente || '';
+  populateEpClienteSelect(t.cliente || '');
   document.getElementById('epGuia').value = t.numero_guia || '';
   document.getElementById('epContenedor').value = t.contenedor || '';
   document.getElementById('epNave').value = t.nave || '';
@@ -1369,6 +1406,33 @@ function openEditPendingModal(rowNum) {
   populateEpChoferSelect(t.chofer || '');
   document.getElementById('epAddPhotos').value = '';
   document.getElementById('editPendingModal').classList.add('open');
+}
+
+function populateEpClienteSelect(currentVal) {
+  const sel = document.getElementById('epCliente');
+  if (!sel) return;
+  const cur = String(currentVal || '').trim().toUpperCase();
+  const base = getAllClientesOptions();
+  if (cur && !base.includes(cur)) base.unshift(cur);
+  sel.innerHTML = [`<option value="">(Seleccionar)</option>`]
+    .concat(base.map((cl) => `<option value="${escapeHtml(cl)}" ${cur === cl ? 'selected' : ''}>${escapeHtml(cl)}</option>`))
+    .concat([`<option value="__OTRO__">➕ Otro (escribir)...</option>`])
+    .join('');
+  sel.dataset.prev = cur;
+}
+
+function handleEpClienteChange(sel) {
+  if (!sel) return;
+  if (sel.value === '__OTRO__') {
+    const custom = prompt('Escribe el nombre del cliente:');
+    if (custom && custom.trim()) {
+      populateEpClienteSelect(custom.trim().toUpperCase());
+      return;
+    }
+    sel.value = sel.dataset.prev || '';
+    return;
+  }
+  sel.dataset.prev = sel.value;
 }
 
 function populateEpChoferSelect(currentVal) {
