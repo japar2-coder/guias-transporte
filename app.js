@@ -49,7 +49,69 @@ document.addEventListener('DOMContentLoaded', () => {
   } else {
     document.getElementById('setupBanner').style.display = 'block';
   }
+
+  restorePhotoQueueBackup();
 });
+
+/* ========================= RESPALDO LOCAL DE FOTOS (IndexedDB) ========================= */
+const PHOTO_DB_NAME = 'stp_guias_backup_db';
+const PHOTO_STORE_NAME = 'photo_queue';
+
+function _openPhotoDb() {
+  return new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) return resolve(null);
+    const req = indexedDB.open(PHOTO_DB_NAME, 1);
+    req.onupgradeneeded = (e) => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains(PHOTO_STORE_NAME)) {
+        db.createObjectStore(PHOTO_STORE_NAME, { keyPath: 'k' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => resolve(null);
+  });
+}
+
+async function savePhotoQueueBackup() {
+  try {
+    const db = await _openPhotoDb();
+    if (!db) return;
+    const tx = db.transaction(PHOTO_STORE_NAME, 'readwrite');
+    tx.objectStore(PHOTO_STORE_NAME).put({ k: 'current', items: state.photoQueue });
+  } catch (e) {}
+}
+
+async function restorePhotoQueueBackup() {
+  try {
+    const db = await _openPhotoDb();
+    if (!db) return;
+    const tx = db.transaction(PHOTO_STORE_NAME, 'readonly');
+    const req = tx.objectStore(PHOTO_STORE_NAME).get('current');
+    req.onsuccess = () => {
+      const rec = req.result;
+      if (rec && Array.isArray(rec.items) && rec.items.length && state.photoQueue.length === 0) {
+        state.photoQueue = rec.items;
+        renderPhotoQueue();
+        showToast(`💾 Se recuperaron ${rec.items.length} foto(s) guardadas de tu sesión anterior.`, 'ok');
+      }
+    };
+  } catch (e) {}
+}
+
+function downloadQueuedPhotos() {
+  if (!state.photoQueue.length) return;
+  state.photoQueue.forEach((p, idx) => {
+    setTimeout(() => {
+      const a = document.createElement('a');
+      a.href = p.dataUrl;
+      a.download = `${String(idx + 1).padStart(2, '0')}_${p.name || 'foto.jpg'}`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+    }, idx * 180);
+  });
+  showToast(`Descargando ${state.photoQueue.length} foto(s) a tu dispositivo...`, 'ok');
+}
 
 /* ========================= HELPERS ========================= */
 function todayIso() {
@@ -361,6 +423,7 @@ async function handleFilesSelected(fileList, inputEl) {
       });
     }
     renderPhotoQueue();
+    savePhotoQueueBackup();
   } catch (err) {
     showToast(err.message, 'err');
   } finally {
@@ -402,11 +465,13 @@ function movePhoto(idx, dir) {
   state.photoQueue[idx] = state.photoQueue[target];
   state.photoQueue[target] = tmp;
   renderPhotoQueue();
+  savePhotoQueueBackup();
 }
 
 function removePhoto(idx) {
   state.photoQueue.splice(idx, 1);
   renderPhotoQueue();
+  savePhotoQueueBackup();
 }
 
 function clearPhotoQueue() {
@@ -414,6 +479,7 @@ function clearPhotoQueue() {
   state.extractedTrips = [];
   state.unassignedDocs = [];
   renderPhotoQueue();
+  savePhotoQueueBackup();
   document.getElementById('extractedSection').style.display = 'none';
   document.getElementById('stage1Success').style.display = 'none';
 }
@@ -775,7 +841,35 @@ function renderPendingSection() {
   const filtered = state.pendingTrips.filter((t) => (t.cliente || 'SIN CLIENTE') === state.selectedClientFilter);
   const selectedForClient = filtered.filter((t) => state.selectedPendingRows.has(t.row_num));
 
+  // Para KITTY: botones rápidos para seleccionar todas las guías de una misma NAVE en 1 toque
+  let naveChipsHtml = '';
+  if (state.selectedClientFilter === 'KITTY' && filtered.length) {
+    const naveCounts = {};
+    filtered.forEach((t) => {
+      const nv = (t.nave || 'SIN NAVE').trim().toUpperCase();
+      naveCounts[nv] = (naveCounts[nv] || 0) + 1;
+    });
+    const naves = Object.keys(naveCounts).sort();
+    naveChipsHtml = `
+      <div style="margin-bottom:10px;">
+        <div class="small muted" style="margin-bottom:4px;">🚢 Seleccionar por Nave (Kitty factura por nave):</div>
+        <div class="chips" style="margin:0;">
+          ${naves
+            .map(
+              (nv) => `
+              <button class="chip" onclick="selectPendingByNave('${escapeHtml(nv)}')">
+                <span>${escapeHtml(nv)}</span>
+                <span class="cnt">${naveCounts[nv]}</span>
+              </button>`
+            )
+            .join('')}
+        </div>
+      </div>
+    `;
+  }
+
   listEl.innerHTML = `
+    ${naveChipsHtml}
     <div class="btn-row" style="margin-bottom:10px; justify-content:space-between; align-items:center;">
       <span class="small muted">${filtered.length} viaje(s) pendiente(s) de <b>${escapeHtml(state.selectedClientFilter)}</b></span>
       <div class="btn-row">
@@ -801,6 +895,7 @@ function renderPendingSection() {
               </div>
               <div class="small muted" style="margin-top:3px;">
                 Fila ${t.row_num} · Viaje: ${escapeHtml(t.fecha_viaje || '-')} · Chofer: ${escapeHtml(t.chofer || '-')} · Camión: ${escapeHtml(t.camion || '-')}
+                ${t.nave ? ` · Nave: <b>${escapeHtml(t.nave)}</b>` : ''}
                 ${t.detalle_col_l ? ` · <b>${escapeHtml(t.detalle_col_l)}</b>` : ''}
                 ${t.detalle_col_j ? ` · [${escapeHtml(t.detalle_col_j)}]` : ''}
               </div>
@@ -830,6 +925,16 @@ function selectAllPendingForClient(selectAll) {
   filtered.forEach((t) => {
     if (selectAll) state.selectedPendingRows.add(t.row_num);
     else state.selectedPendingRows.delete(t.row_num);
+  });
+  renderPendingSection();
+}
+
+function selectPendingByNave(naveUpper) {
+  state.selectedPendingRows.clear();
+  const filtered = state.pendingTrips.filter((t) => (t.cliente || 'SIN CLIENTE') === state.selectedClientFilter);
+  filtered.forEach((t) => {
+    const nv = (t.nave || 'SIN NAVE').trim().toUpperCase();
+    if (nv === naveUpper) state.selectedPendingRows.add(t.row_num);
   });
   renderPendingSection();
 }
@@ -966,11 +1071,18 @@ function parseRutSii(raw) {
   return { body, dv };
 }
 
+function setKittyField(field, val) {
+  if (!state.kittyMeta) state.kittyMeta = { devo: 'SAI', adu: 'SAI', tramo: 'SAI - STGO - SAI' };
+  state.kittyMeta[field] = String(val || '').trim().toUpperCase();
+  const selected = state.pendingTrips.filter((t) => state.selectedPendingRows.has(t.row_num));
+  if (selected.length) renderSiiCopyPanel(selected);
+}
+
 function renderSiiCopyPanel(selected) {
   const panel = document.getElementById('siiCopyPanel');
   if (!panel) return;
 
-  const cliente = state.selectedClientFilter || selected[0].cliente || '';
+  const cliente = String(state.selectedClientFilter || selected[0].cliente || '').trim().toUpperCase();
   const cfg = getClientConfig(cliente);
   const rutInfo = parseRutSii(cfg.rut);
 
@@ -1025,6 +1137,92 @@ function renderSiiCopyPanel(selected) {
         </div>
       </div>
     `;
+  }
+
+  const isKitty = cliente === 'KITTY';
+  if (isKitty) {
+    if (!state.kittyMeta) {
+      state.kittyMeta = { devo: 'SAI', adu: 'SAI', tramo: 'SAI - STGO - SAI' };
+    }
+    const km = state.kittyMeta;
+    const distinctNaves = [...new Set(items.map((x) => String(x.trip.nave || 'SIN NAVE').trim().toUpperCase()))];
+    const multiNaveWarn =
+      distinctNaves.length > 1
+        ? `<div class="alert-banner" style="margin-bottom:8px; padding:8px 10px;">⚠️ Marcaste viajes de <b>${distinctNaves.length} naves distintas</b> (${escapeHtml(distinctNaves.join(', '))}). Kitty solicita facturar por nave.</div>`
+        : '';
+
+    const tramoPresets = [
+      'SAI - STGO - SAI',
+      'SAI - VALPO - SAI',
+      'SAI - STGO - VALPO',
+      'VALPO - STGO - SAI',
+      'VALPO - STGO - VALPO'
+    ];
+    const kittyControls = `
+      <div class="sii-row" style="padding:8px 10px;">
+        <div class="small muted" style="margin-bottom:6px;">Datos descripción Kitty (editables):</div>
+        <div class="form-grid cols-3">
+          <div class="field">
+            <label>DEVO</label>
+            <input type="text" value="${escapeHtml(km.devo)}" onchange="setKittyField('devo', this.value)" />
+          </div>
+          <div class="field">
+            <label>ADU</label>
+            <input type="text" value="${escapeHtml(km.adu)}" onchange="setKittyField('adu', this.value)" />
+          </div>
+          <div class="field">
+            <label>TRAMO</label>
+            <input type="text" value="${escapeHtml(km.tramo)}" onchange="setKittyField('tramo', this.value)" />
+          </div>
+        </div>
+        <div class="chips" style="margin:8px 0 0;">
+          ${tramoPresets
+            .map(
+              (tr) => `<button class="chip ${km.tramo === tr ? 'active' : ''}" style="padding:4px 8px; font-size:11.5px;" onclick="setKittyField('tramo', '${tr}')">${tr}</button>`
+            )
+            .join('')}
+        </div>
+      </div>
+    `;
+
+    const kittyRowsHtml = items
+      .map((it) => {
+        const depUpper = String(it.trip.deposito || '').toUpperCase();
+        const devoVal = depUpper.includes('VALPO') && km.devo === 'SAI' ? 'VALPO' : km.devo;
+        const naveVal = String(it.trip.nave || '').trim().toUpperCase() || 'SIN NAVE';
+        const descBlock = `DEVO: ${devoVal}\nADU: ${km.adu}\nTRAMO: ${km.tramo}\nNAVE: ${naveVal}`;
+        const kNom = regCopy(it.linea);
+        const kDesc = regCopy(descBlock);
+        const kPre = regCopy(it.valorNeto);
+        return `
+          <div class="sii-row">
+            <div class="sii-row-top">
+              <span class="sii-code">${escapeHtml(it.linea)}</span>
+              <button class="btn btn-sm btn-outline" onclick="copySiiKey('${kNom}', this)">📋 Copiar Nombre</button>
+            </div>
+            <div class="sii-meta">
+              <span>Descrip.: <b>☑ Sí</b></span>
+              <span>Cantidad: <b>1</b></span>
+              <span>Precio: <b>${it.valorNeto}</b></span>
+              <button class="btn btn-sm btn-outline" onclick="copySiiKey('${kPre}', this)">📋 Precio</button>
+            </div>
+            <pre class="glosa-pre" style="margin-top:8px;">${escapeHtml(descBlock)}</pre>
+            <button class="btn btn-sm btn-primary btn-block" onclick="copySiiKey('${kDesc}', this)">📋 Copiar Descrip. Kitty</button>
+          </div>
+        `;
+      })
+      .join('');
+
+    panel.innerHTML = `
+      ${rutHtml}
+      ${multiNaveWarn}
+      ${kittyControls}
+      <div class="sii-head">
+        <span class="small muted">Formato SII <b>KITTY</b> (1 línea por guía + Descrip. ☑ Sí):</span>
+      </div>
+      ${kittyRowsHtml}
+    `;
+    return;
   }
 
   const toggleHtml = canGroup
