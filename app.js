@@ -1176,6 +1176,36 @@ function renderSiiCopyPanel(selected) {
     `;
   }
 
+  const buildPkgHtml = (modo, lineas) => {
+    const netoEsperado = lineas.reduce(
+      (s, l) => s + Math.round((Number(l.cantidad) || 0) * (Number(l.precio) || 0)),
+      0
+    );
+    const pkg = {
+      app: 'guias-stp-sii',
+      version: 1,
+      cliente,
+      rut_body: rutInfo ? rutInfo.body : '',
+      rut_dv: rutInfo ? rutInfo.dv : '',
+      modo,
+      neto_esperado: netoEsperado,
+      lineas
+    };
+    const kPkg = regCopy(JSON.stringify(pkg));
+    const nLin = lineas.length;
+    const warnMax =
+      nLin > 10
+        ? `<div class="small" style="color:#b45309; margin-top:4px;">⚠️ El portal gratuito del SII admite hasta 10 líneas por factura (esta selección tiene ${nLin}).</div>`
+        : '';
+    return `
+      <div class="sii-row" style="border-color:#2563eb; background:#eff6ff;">
+        <button class="btn btn-primary btn-block" onclick="copySiiKey('${kPkg}', this)">⚡ Copiar paquete SII (${nLin} ${nLin === 1 ? 'línea' : 'líneas'}) — Extensión Chrome</button>
+        <div class="small muted" style="margin-top:4px; text-align:center;">Luego en el SII haz 1 clic en <b>⚡ Pegar y Autocompletar</b></div>
+        ${warnMax}
+      </div>
+    `;
+  };
+
   const isKitty = cliente === 'KITTY';
   if (isKitty) {
     if (!state.kittyMeta) {
@@ -1222,12 +1252,19 @@ function renderSiiCopyPanel(selected) {
       </div>
     `;
 
+    const kittyLineas = [];
     const kittyRowsHtml = items
       .map((it) => {
         const depUpper = String(it.trip.deposito || '').toUpperCase();
         const devoVal = depUpper.includes('VALPO') && km.devo === 'SAI' ? 'VALPO' : km.devo;
         const naveVal = String(it.trip.nave || '').trim().toUpperCase() || 'SIN NAVE';
         const descBlock = `DEVO: ${devoVal}\nADU: ${km.adu}\nTRAMO: ${km.tramo}\nNAVE: ${naveVal}`;
+        kittyLineas.push({
+          nombre: it.linea,
+          cantidad: 1,
+          precio: it.valorNeto,
+          descripcion: descBlock
+        });
         const kNom = regCopy(it.linea);
         const kDesc = regCopy(descBlock);
         const kPre = regCopy(it.valorNeto);
@@ -1250,7 +1287,9 @@ function renderSiiCopyPanel(selected) {
       })
       .join('');
 
+    const pkgHtml = buildPkgHtml('kitty', kittyLineas);
     panel.innerHTML = `
+      ${pkgHtml}
       ${rutHtml}
       ${multiNaveWarn}
       ${kittyControls}
@@ -1274,11 +1313,30 @@ function renderSiiCopyPanel(selected) {
     const totalEstadias = items.reduce((s, x) => s + x.adicional, 0);
     const bloqueGuias = items.map((x) => x.linea).join('\n');
 
+    const grupalLineas = [
+      {
+        nombre: 'VIAJES REALIZADOS',
+        cantidad: items.length,
+        precio: unitPrice,
+        descripcion: bloqueGuias
+      }
+    ];
+    if (totalEstadias > 0) {
+      grupalLineas.push({
+        nombre: 'Suma Total Estadias',
+        cantidad: 1,
+        precio: totalEstadias,
+        descripcion: ''
+      });
+    }
+    const pkgHtml = buildPkgHtml('grupal', grupalLineas);
+
     const kNom = regCopy('VIAJES REALIZADOS');
     const kPrecio = regCopy(unitPrice);
     const kDesc = regCopy(bloqueGuias);
 
     let html = `
+      ${pkgHtml}
       ${rutHtml}
       <div class="sii-head">
         <span class="small muted">Formato SII (<b>Grupal · mismo valor</b>):</span>
@@ -1324,6 +1382,14 @@ function renderSiiCopyPanel(selected) {
   }
 
   // Modo individual o varios viajes con valores distintos (1 línea SII por viaje)
+  const indLineas = items.map((it) => ({
+    nombre: it.linea,
+    cantidad: 1,
+    precio: it.valorNeto,
+    descripcion: ''
+  }));
+  const pkgHtml = buildPkgHtml('linea', indLineas);
+
   const rowsHtml = items
     .map((it) => {
       const kLin = regCopy(it.linea);
@@ -1347,6 +1413,7 @@ function renderSiiCopyPanel(selected) {
     .join('');
 
   panel.innerHTML = `
+    ${pkgHtml}
     ${rutHtml}
     <div class="sii-head">
       <span class="small muted">Formato SII (<b>1 línea por viaje</b> · Descrip. ☐ No):</span>
