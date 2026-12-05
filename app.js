@@ -1084,6 +1084,90 @@ function formatGuiaLineSii(t) {
   return cont ? `GUIA ${guia} ${cont}` : `GUIA ${guia}`;
 }
 
+function formatGuiaCompactSii(t, dropDot) {
+  const guia = String(t.numero_guia || 'S/N').trim();
+  const cleaned = String(t.contenedor || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  const m = cleaned.match(/^([A-Z]{4})(\d{6})(\d)$/);
+  const cont = m ? `${m[1]}${m[2]}-${m[3]}` : formatContainerSii(t.contenedor || '').replace(/\s+/g, '');
+  const pref = dropDot ? 'G' : 'G.';
+  return cont ? `${pref}${guia} ${cont}` : `${pref}${guia}`;
+}
+
+// Replica exacta de validaFacEx.js del portal SII (MAX_LIN_IMP = 18 => tope 17 líneas impresas)
+function siiLineasXFrase(frase) {
+  let ret = 1;
+  let temp = (frase || '').length;
+  while (temp > 45) {
+    temp -= 45;
+    ret += 1;
+  }
+  return ret;
+}
+
+function siiCalcDescLines(desc) {
+  if (!desc) return 0;
+  let ind1 = desc.indexOf('\n');
+  if (ind1 === -1) return siiLineasXFrase(desc);
+  let cant = 0;
+  let ind0 = 0;
+  while (ind1 !== -1) {
+    cant += siiLineasXFrase(desc.substring(ind0, ind1));
+    ind0 = ind1 + 1;
+    ind1 = desc.indexOf('\n', ind0);
+  }
+  // Bug real del SII: substring(ind0, -1) evalúa substring(0, ind0)
+  cant += siiLineasXFrase(desc.substring(0, ind0));
+  return cant;
+}
+
+function siiCalcTotalPrintedLines(nItems, descriptions) {
+  let total = nItems + Math.floor(nItems / 4);
+  for (const d of descriptions) {
+    if (d) total += siiCalcDescLines(d);
+  }
+  return total;
+}
+
+function buildGrupalDescriptionSii(items, hasEstadias) {
+  const nItems = hasEstadias ? 2 : 1;
+  const normal = items.map((x) => x.linea).join('\n');
+  const normalLines = siiCalcTotalPrintedLines(nItems, [normal]);
+  if (normalLines <= 17) {
+    return { text: normal, compacted: false, label: '1 por línea', siiLines: normalLines };
+  }
+
+  // Nivel 2: exactamente 2 guías por línea (<= 45 chars por renglón para que calce en el PDF SII)
+  const pairs = [];
+  for (let i = 0; i < items.length; i += 2) {
+    if (i + 1 < items.length) {
+      let a = formatGuiaCompactSii(items[i].trip, false);
+      let b = formatGuiaCompactSii(items[i + 1].trip, false);
+      let line = `${a} / ${b}`;
+      if (line.length > 45) {
+        a = formatGuiaCompactSii(items[i].trip, true);
+        b = formatGuiaCompactSii(items[i + 1].trip, true);
+        line = `${a} / ${b}`;
+      }
+      if (line.length > 45) {
+        line = `${a}/${b}`;
+      }
+      pairs.push(line);
+    } else {
+      pairs.push(formatGuiaCompactSii(items[i].trip, false));
+    }
+  }
+  const paired = pairs.join('\n');
+  const pairedLines = siiCalcTotalPrintedLines(nItems, [paired]);
+  if (pairedLines <= 17) {
+    return { text: paired, compacted: true, label: '2 por línea (auto SII)', siiLines: pairedLines };
+  }
+
+  // Nivel 3 (17+ guías): bloque continuo sin saltos de línea
+  const flat = items.map((x) => formatGuiaCompactSii(x.trip, false)).join(' / ');
+  const flatLines = siiCalcTotalPrintedLines(nItems, [flat]);
+  return { text: flat, compacted: true, label: 'bloque continuo (auto SII)', siiLines: flatLines };
+}
+
 function parseAdicionalFromColL(colL) {
   const txt = String(colL || '').trim().toUpperCase();
   if (!txt || txt.startsWith('ANULADA') || txt.startsWith('[NC')) return 0;
@@ -1252,13 +1336,38 @@ function renderSiiCopyPanel(selected) {
       </div>
     `;
 
+    const kittyDrafts = items.map((it) => {
+      const depUpper = String(it.trip.deposito || '').toUpperCase();
+      const devoVal = depUpper.includes('VALPO') && km.devo === 'SAI' ? 'VALPO' : km.devo;
+      const naveVal = String(it.trip.nave || '').trim().toUpperCase() || 'SIN NAVE';
+      return {
+        it,
+        descNormal: `DEVO: ${devoVal}\nADU: ${km.adu}\nTRAMO: ${km.tramo}\nNAVE: ${naveVal}`,
+        descCompact: `DEVO: ${devoVal} / ADU: ${km.adu} / TRAMO: ${km.tramo} / NAVE: ${naveVal}`
+      };
+    });
+    const kittyLinesNormal = siiCalcTotalPrintedLines(
+      kittyDrafts.length,
+      kittyDrafts.map((d) => d.descNormal)
+    );
+    const useKittyCompact = kittyLinesNormal > 17;
+    const kittySiiLines = useKittyCompact
+      ? siiCalcTotalPrintedLines(
+          kittyDrafts.length,
+          kittyDrafts.map((d) => d.descCompact)
+        )
+      : kittyLinesNormal;
+
+    const kittyCompactBanner = useKittyCompact
+      ? kittySiiLines <= 17
+        ? `<div class="sii-row" style="padding:6px 10px; background:#eff6ff; border-color:#93c5fd; color:#1e40af; font-size:12px;">⚡ <b>Compactado automáticamente a 1 línea</b> para cumplir el tope del SII (${kittySiiLines}/17 líneas impresas).</div>`
+        : `<div class="alert-banner" style="margin-bottom:8px; padding:8px 10px;">⚠️ Incluso compactado suma <b>${kittySiiLines}/17 líneas impresas</b> (tope del SII). Divide en 2 facturas de máximo 5 guías.</div>`
+      : '';
+
     const kittyLineas = [];
-    const kittyRowsHtml = items
-      .map((it) => {
-        const depUpper = String(it.trip.deposito || '').toUpperCase();
-        const devoVal = depUpper.includes('VALPO') && km.devo === 'SAI' ? 'VALPO' : km.devo;
-        const naveVal = String(it.trip.nave || '').trim().toUpperCase() || 'SIN NAVE';
-        const descBlock = `DEVO: ${devoVal}\nADU: ${km.adu}\nTRAMO: ${km.tramo}\nNAVE: ${naveVal}`;
+    const kittyRowsHtml = kittyDrafts
+      .map(({ it, descNormal, descCompact }) => {
+        const descBlock = useKittyCompact ? descCompact : descNormal;
         kittyLineas.push({
           nombre: it.linea,
           cantidad: 1,
@@ -1292,6 +1401,7 @@ function renderSiiCopyPanel(selected) {
       ${pkgHtml}
       ${rutHtml}
       ${multiNaveWarn}
+      ${kittyCompactBanner}
       ${kittyControls}
       <div class="sii-head">
         <span class="small muted">Formato SII <b>KITTY</b> (1 línea por guía + Descrip. ☑ Sí):</span>
@@ -1311,7 +1421,8 @@ function renderSiiCopyPanel(selected) {
   if (mode === 'grupal') {
     const unitPrice = uniqueBases[0];
     const totalEstadias = items.reduce((s, x) => s + x.adicional, 0);
-    const bloqueGuias = items.map((x) => x.linea).join('\n');
+    const descPack = buildGrupalDescriptionSii(items, totalEstadias > 0);
+    const bloqueGuias = descPack.text;
 
     const grupalLineas = [
       {
@@ -1330,6 +1441,11 @@ function renderSiiCopyPanel(selected) {
       });
     }
     const pkgHtml = buildPkgHtml('grupal', grupalLineas);
+    const compactNote = descPack.compacted
+      ? descPack.siiLines <= 17
+        ? `<div class="sii-row" style="padding:6px 10px; background:#eff6ff; border-color:#93c5fd; color:#1e40af; font-size:12px;">⚡ <b>Formato ${escapeHtml(descPack.label)}</b> activado automáticamente para cumplir el tope del SII (${descPack.siiLines}/17 líneas impresas).</div>`
+        : `<div class="alert-banner" style="margin-bottom:8px; padding:8px 10px;">⚠️ Esta selección suma <b>${descPack.siiLines}/17 líneas impresas</b> en el SII. Conviene dividirla en 2 facturas.</div>`
+      : '';
 
     const kNom = regCopy('VIAJES REALIZADOS');
     const kPrecio = regCopy(unitPrice);
@@ -1338,6 +1454,7 @@ function renderSiiCopyPanel(selected) {
     let html = `
       ${pkgHtml}
       ${rutHtml}
+      ${compactNote}
       <div class="sii-head">
         <span class="small muted">Formato SII (<b>Grupal · mismo valor</b>):</span>
         ${toggleHtml}
