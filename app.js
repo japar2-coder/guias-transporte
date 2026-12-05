@@ -1366,9 +1366,36 @@ function openEditPendingModal(rowNum) {
   document.getElementById('epColJ').value = t.detalle_col_j || '';
   document.getElementById('epColL').value = t.detalle_col_l || '';
   document.getElementById('epCamion').value = t.camion || '';
-  document.getElementById('epChofer').value = t.chofer || '';
+  populateEpChoferSelect(t.chofer || '');
   document.getElementById('epAddPhotos').value = '';
   document.getElementById('editPendingModal').classList.add('open');
+}
+
+function populateEpChoferSelect(currentVal) {
+  const sel = document.getElementById('epChofer');
+  if (!sel) return;
+  const cur = String(currentVal || '').trim().toUpperCase();
+  const base = (state.catalog.choferes || []).slice();
+  if (cur && !base.includes(cur)) base.unshift(cur);
+  sel.innerHTML = [`<option value="">(Seleccionar)</option>`]
+    .concat(base.map((ch) => `<option value="${escapeHtml(ch)}" ${cur === ch ? 'selected' : ''}>${escapeHtml(ch)}</option>`))
+    .concat([`<option value="__OTRO__">➕ Otro (escribir)...</option>`])
+    .join('');
+  sel.dataset.prev = cur;
+}
+
+function handleEpChoferChange(sel) {
+  if (!sel) return;
+  if (sel.value === '__OTRO__') {
+    const custom = prompt('Escribe el nombre del chofer:');
+    if (custom && custom.trim()) {
+      populateEpChoferSelect(custom.trim().toUpperCase());
+      return;
+    }
+    sel.value = sel.dataset.prev || '';
+    return;
+  }
+  sel.dataset.prev = sel.value;
 }
 
 async function submitEditPending() {
