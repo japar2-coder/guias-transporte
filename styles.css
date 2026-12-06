@@ -32,6 +32,8 @@ html, body {
   font-size: 15px;
   line-height: 1.45;
   min-height: 100vh;
+  overflow-x: hidden;
+  max-width: 100vw;
 }
 
 /* Header */
@@ -1163,7 +1165,7 @@ textarea {
 
 .truck-stock-grid {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -1172,6 +1174,8 @@ textarea {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 11px;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .truck-stock-card.neg {
@@ -1266,8 +1270,91 @@ textarea {
   margin-top: 8px;
 }
 
-@media (max-width: 420px) {
+/* Filtros y acordeón compacto del historial de compras */
+.fuel-filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.fuel-filter-row {
+  display: grid;
+  grid-template-columns: minmax(120px, 0.9fr) minmax(0, 1.4fr);
+  gap: 8px;
+}
+
+.fuel-filter-row select,
+.fuel-filter-row input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: #0b1220;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.fuel-hist-card {
+  background: #0b1220;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  margin-bottom: 8px;
+  overflow: hidden;
+}
+
+.fuel-hist-summary {
+  padding: 10px 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.fuel-hist-summary:active {
+  background: rgba(56, 189, 248, 0.06);
+}
+
+.fuel-hist-chev {
+  display: inline-block;
+  width: 14px;
+  color: var(--muted);
+  transition: transform 0.15s ease;
+}
+
+.fuel-hist-card.open .fuel-hist-chev {
+  transform: rotate(90deg);
+  color: var(--primary);
+}
+
+.fuel-hist-details {
+  display: none;
+  padding: 0 12px 10px;
+  border-top: 1px solid rgba(51, 65, 85, 0.7);
+}
+
+.fuel-hist-card.open .fuel-hist-details {
+  display: block;
+}
+
+.fuel-hist-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  padding: 6px 0;
+  border-bottom: 1px dashed rgba(51, 65, 85, 0.55);
+}
+
+.fuel-hist-line:last-of-type {
+  border-bottom: none;
+}
+
+@media (max-width: 380px) {
   .truck-stock-grid {
+    grid-template-columns: 1fr;
+  }
+  .fuel-filter-row {
     grid-template-columns: 1fr;
   }
 }

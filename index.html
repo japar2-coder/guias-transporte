@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=17" />
+  <link rel="stylesheet" href="./styles.css?v=19" />
 </head>
 <body>
   <header class="app-header">
@@ -226,10 +226,11 @@
         <p class="muted" style="margin:0 0 10px;">
           Si hubo un error de valor, datos o necesitas emitir una Nota de Crédito, busca la factura aquí y registra el reparo.
         </p>
-        <div class="field">
-          <input id="searchInvoiceInput" type="text" placeholder="Buscar por N° Factura, cliente, guía o contenedor..." oninput="renderInvoicedHistory()" />
+        <div class="fuel-filter-row" style="margin-bottom:10px;">
+          <select id="invMonthFilter" onchange="onInvFilterChange()"></select>
+          <input id="searchInvoiceInput" type="text" placeholder="Buscar por N° Factura, cliente, guía o contenedor..." oninput="onInvFilterChange()" />
         </div>
-        <div id="invoicedListContainer" style="margin-top:12px;">
+        <div id="invoicedListContainer">
           <p class="muted">Presiona "Actualizar" para cargar las facturas emitidas.</p>
         </div>
       </div>
@@ -275,6 +276,9 @@
         <p class="muted" style="margin:0 0 10px;">
           Configura la carpeta en <b>Facturas Sociedad</b> y los correos destinatarios de cada cliente (separados por coma). Se sincroniza con la pestaña <code>App_Config_Clientes</code> de tu Google Sheet.
         </p>
+        <div class="field" style="margin-bottom:10px;">
+          <input id="clientConfigSearch" type="text" placeholder="Buscar cliente o RUT..." oninput="renderClientConfigs()" />
+        </div>
         <div id="clientConfigList"></div>
         <button class="btn btn-success btn-block" onclick="saveClientConfigs()">💾 Guardar Directorio en Google Sheets</button>
       </div>
@@ -406,6 +410,13 @@
           <span>Historial de Compras y Facturas</span>
           <button class="btn btn-sm btn-outline" onclick="loadFuelDashboard(true)">🔄 Actualizar</button>
         </div>
+        <div class="fuel-filter-bar">
+          <div id="fuelHistStatusChips" class="chips" style="margin:0;"></div>
+          <div class="fuel-filter-row">
+            <select id="fuelHistMonthFilter" onchange="onFuelHistFilterChange()"></select>
+            <input id="fuelHistSearch" type="text" placeholder="Buscar guía, factura, camión..." oninput="onFuelHistFilterChange()" />
+          </div>
+        </div>
         <div id="fuelComprasHistory">
           <p class="muted">Cargando historial de compras...</p>
         </div>
@@ -479,6 +490,13 @@
         <div class="card-title">
           <span>Últimas Cargas Registradas</span>
           <button class="btn btn-sm btn-outline" onclick="loadFuelDashboard(true)">🔄 Actualizar</button>
+        </div>
+        <div class="fuel-filter-bar">
+          <div id="fuelCargasTruckChips" class="chips" style="margin:0;"></div>
+          <div class="fuel-filter-row">
+            <select id="fuelCargasMonthFilter" onchange="onFuelCargasFilterChange()"></select>
+            <input id="fuelCargasSearch" type="text" placeholder="Buscar patente, nota o chofer..." oninput="onFuelCargasFilterChange()" />
+          </div>
         </div>
         <div id="fuelCargasHistory">
           <p class="muted">Cargando cargas...</p>
@@ -863,6 +881,6 @@
   </div>
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=17"></script>
+  <script src="./app.js?v=19"></script>
 </body>
 </html>

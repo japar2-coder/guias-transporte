@@ -27,11 +27,27 @@ const state = {
   // Etapa 3
   invoicedGroups: [],
   reparosLog: [],
+  invFilterMonth: 'ALL',
+  invLimit: 10,
+  invExpanded: new Set(),
+  reparosLimit: 10,
+  reparosExpanded: new Set(),
+  clientsExpanded: new Set(),
   // Módulo 1: Combustible
   fuel: {
     guidePhoto: null, // { name, base64, dataUrl, mimeType }
     purchaseItems: [],
-    dashboard: null
+    dashboard: null,
+    histStatus: 'ALL', // 'ALL' | 'PENDIENTE' | 'PAGADO'
+    histMonth: 'ALL',
+    histSearch: '',
+    histLimit: 10,
+    expandedGroups: new Set(),
+    cargasTruck: 'ALL',
+    cargasMonth: 'ALL',
+    cargasSearch: '',
+    cargasLimit: 10,
+    cargasExpanded: new Set()
   }
 };
 
@@ -378,6 +394,15 @@ function getClientConfig(clienteName) {
   };
 }
 
+function toggleClientConfigCard(idx) {
+  if (state.clientsExpanded.has(idx)) {
+    state.clientsExpanded.delete(idx);
+  } else {
+    state.clientsExpanded.add(idx);
+  }
+  renderClientConfigs();
+}
+
 function renderClientConfigs() {
   const container = document.getElementById('clientConfigList');
   const configs = state.catalog.client_configs || [];
@@ -386,50 +411,83 @@ function renderClientConfigs() {
     return;
   }
 
-  container.innerHTML = configs
-    .map(
-      (c, idx) => `
-      <div class="client-config-card">
-        <div class="form-grid">
-          <div class="field">
-            <label>Cliente (Planilla)</label>
-            <input type="text" value="${escapeHtml(c.cliente)}" onchange="state.catalog.client_configs[${idx}].cliente = this.value.toUpperCase().trim()" />
+  const q = String(document.getElementById('clientConfigSearch')?.value || '').trim().toLowerCase();
+  const rows = configs
+    .map((c, idx) => ({ c, idx }))
+    .filter(({ c }) => {
+      if (!q) return true;
+      return `${c.cliente || ''} ${c.rut || ''} ${c.carpeta_drive || ''} ${c.correos_para || ''}`
+        .toLowerCase()
+        .includes(q);
+    });
+
+  if (!rows.length) {
+    container.innerHTML = '<p class="muted">No se encontraron clientes con ese filtro.</p>';
+    return;
+  }
+
+  container.innerHTML = rows
+    .map(({ c, idx }) => {
+      const isOpen = state.clientsExpanded.has(idx) || !c.cliente;
+      const modoTxt = c.modo_default === 'agrupada' ? 'Agrupada' : 'Individual';
+      return `
+      <div class="fuel-hist-card ${isOpen ? 'open' : ''}">
+        <div class="fuel-hist-summary" onclick="toggleClientConfigCard(${idx})">
+          <div class="fuel-hist-top">
+            <div>
+              <span class="fuel-hist-chev">▸</span>
+              <b>${escapeHtml(c.cliente || 'Nuevo cliente')}</b>
+              ${c.rut ? `<span class="small muted"> · ${escapeHtml(c.rut)}</span>` : ''}
+            </div>
+            <span class="badge badge-info">${modoTxt}</span>
           </div>
-          <div class="field">
-            <label>Modo Facturación</label>
-            <select onchange="state.catalog.client_configs[${idx}].modo_default = this.value">
-              <option value="agrupada" ${c.modo_default === 'agrupada' ? 'selected' : ''}>Agrupada</option>
-              <option value="individual" ${c.modo_default !== 'agrupada' ? 'selected' : ''}>Individual</option>
-            </select>
+          <div class="small muted" style="margin-top:2px; padding-left:18px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">
+            Carpeta: ${escapeHtml(c.carpeta_drive || '-')} · ${escapeHtml(c.correos_para || 'Sin correos')}
           </div>
-          <div class="field">
-            <label>Carpeta en Facturas Sociedad</label>
-            <input type="text" value="${escapeHtml(c.carpeta_drive)}" onchange="state.catalog.client_configs[${idx}].carpeta_drive = this.value.trim()" />
-          </div>
-          <div class="field">
-            <label>Nombre en archivo PDF</label>
-            <input type="text" value="${escapeHtml(c.nombre_archivo)}" onchange="state.catalog.client_configs[${idx}].nombre_archivo = this.value.trim()" />
-          </div>
-          <div class="field full">
-            <label>RUT Facturación SII (ej. 76.346.702-3)</label>
-            <input type="text" placeholder="Ej. 76.346.702-3" value="${escapeHtml(c.rut || '')}" onchange="state.catalog.client_configs[${idx}].rut = this.value.trim()" />
-          </div>
-          <div class="field full">
-            <label>Correos Para (separados por coma)</label>
-            <input type="text" placeholder="correo1@empresa.cl, correo2@empresa.cl" value="${escapeHtml(c.correos_para)}" onchange="state.catalog.client_configs[${idx}].correos_para = this.value.trim()" />
-          </div>
-          <div class="field full">
-            <label>Correos CC (opcional)</label>
-            <input type="text" value="${escapeHtml(c.correos_cc || '')}" onchange="state.catalog.client_configs[${idx}].correos_cc = this.value.trim()" />
+        </div>
+        <div class="fuel-hist-details" style="padding-top:10px;">
+          <div class="form-grid">
+            <div class="field">
+              <label>Cliente (Planilla)</label>
+              <input type="text" value="${escapeHtml(c.cliente)}" onchange="state.catalog.client_configs[${idx}].cliente = this.value.toUpperCase().trim()" />
+            </div>
+            <div class="field">
+              <label>Modo Facturación</label>
+              <select onchange="state.catalog.client_configs[${idx}].modo_default = this.value">
+                <option value="agrupada" ${c.modo_default === 'agrupada' ? 'selected' : ''}>Agrupada</option>
+                <option value="individual" ${c.modo_default !== 'agrupada' ? 'selected' : ''}>Individual</option>
+              </select>
+            </div>
+            <div class="field">
+              <label>Carpeta en Facturas Sociedad</label>
+              <input type="text" value="${escapeHtml(c.carpeta_drive)}" onchange="state.catalog.client_configs[${idx}].carpeta_drive = this.value.trim()" />
+            </div>
+            <div class="field">
+              <label>Nombre en archivo PDF</label>
+              <input type="text" value="${escapeHtml(c.nombre_archivo)}" onchange="state.catalog.client_configs[${idx}].nombre_archivo = this.value.trim()" />
+            </div>
+            <div class="field full">
+              <label>RUT Facturación SII (ej. 76.346.702-3)</label>
+              <input type="text" placeholder="Ej. 76.346.702-3" value="${escapeHtml(c.rut || '')}" onchange="state.catalog.client_configs[${idx}].rut = this.value.trim()" />
+            </div>
+            <div class="field full">
+              <label>Correos Para (separados por coma)</label>
+              <input type="text" placeholder="correo1@empresa.cl, correo2@empresa.cl" value="${escapeHtml(c.correos_para)}" onchange="state.catalog.client_configs[${idx}].correos_para = this.value.trim()" />
+            </div>
+            <div class="field full">
+              <label>Correos CC (opcional)</label>
+              <input type="text" value="${escapeHtml(c.correos_cc || '')}" onchange="state.catalog.client_configs[${idx}].correos_cc = this.value.trim()" />
+            </div>
           </div>
         </div>
       </div>
-    `
-    )
+    `;
+    })
     .join('');
 }
 
 function addClientConfigRow() {
+  const newIdx = state.catalog.client_configs.length;
   state.catalog.client_configs.push({
     cliente: '',
     carpeta_drive: '',
@@ -440,6 +498,7 @@ function addClientConfigRow() {
     notas: '',
     rut: ''
   });
+  state.clientsExpanded.add(newIdx);
   renderClientConfigs();
 }
 
@@ -1882,15 +1941,53 @@ async function loadInvoicedHistory() {
   }
 }
 
+function onInvFilterChange() {
+  const mEl = document.getElementById('invMonthFilter');
+  state.invFilterMonth = mEl ? mEl.value : 'ALL';
+  state.invLimit = 10;
+  renderInvoicedHistory();
+}
+
+function toggleInvCard(key) {
+  if (state.invExpanded.has(key)) state.invExpanded.delete(key);
+  else state.invExpanded.add(key);
+  renderInvoicedHistory();
+}
+
+function showMoreInvoiced() {
+  state.invLimit += 15;
+  renderInvoicedHistory();
+}
+
 function renderInvoicedHistory() {
   const container = document.getElementById('invoicedListContainer');
   const q = (document.getElementById('searchInvoiceInput').value || '').trim().toLowerCase();
 
+  // Poblar selector de meses de facturas emitidas
+  const monthsSet = new Set();
+  state.invoicedGroups.forEach((g) => {
+    const ym = String(g.fecha_factura || '').slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(ym)) monthsSet.add(ym);
+  });
+  const mSel = document.getElementById('invMonthFilter');
+  if (mSel) {
+    const months = Array.from(monthsSet).sort().reverse();
+    const curM = state.invFilterMonth || 'ALL';
+    mSel.innerHTML =
+      `<option value="ALL" ${curM === 'ALL' ? 'selected' : ''}>Todos los meses</option>` +
+      months
+        .map((m) => `<option value="${escapeHtml(m)}" ${curM === m ? 'selected' : ''}>${escapeHtml(_formatMonthLabel(m))}</option>`)
+        .join('');
+  }
+
   const filtered = state.invoicedGroups.filter((g) => {
+    const ym = String(g.fecha_factura || '').slice(0, 7);
+    if (state.invFilterMonth && state.invFilterMonth !== 'ALL' && ym !== state.invFilterMonth) return false;
     if (!q) return true;
     const hay = [
       g.numero_factura,
       g.cliente,
+      g.fecha_factura,
       ...(g.viajes || []).map((v) => `${v.numero_guia} ${v.contenedor}`)
     ]
       .join(' ')
@@ -1903,29 +2000,58 @@ function renderInvoicedHistory() {
     return;
   }
 
-  container.innerHTML = filtered
-    .map(
-      (g, idx) => `
-      <div class="pending-item" style="flex-direction:column;">
-        <div class="pending-top" style="width:100%;">
-          <div>
-            <strong>Fact ${escapeHtml(g.numero_factura)} · ${escapeHtml(g.cliente)}</strong>
-            <span class="badge badge-info" style="margin-left:6px;">${g.viajes.length} viaje(s)</span>
+  const visible = filtered.slice(0, state.invLimit || 10);
+  const remaining = filtered.length - visible.length;
+
+  container.innerHTML =
+    visible
+      .map((g) => {
+        const key = `${g.numero_factura}|${g.cliente}`;
+        const keyEsc = escapeHtml(key).replace(/'/g, '&#39;');
+        const isOpen = state.invExpanded.has(key);
+        return `
+          <div class="fuel-hist-card ${isOpen ? 'open' : ''}">
+            <div class="fuel-hist-summary" onclick="toggleInvCard('${keyEsc}')">
+              <div class="fuel-hist-top">
+                <div>
+                  <span class="fuel-hist-chev">▸</span>
+                  <b>Fact ${escapeHtml(g.numero_factura)}</b> · <b>${escapeHtml(g.cliente)}</b>
+                  <span class="badge badge-info" style="margin-left:5px;">${g.viajes.length} viaje(s)</span>
+                </div>
+                <span class="money">${formatCLP(g.total_neto)}</span>
+              </div>
+              <div class="small muted" style="margin-top:2px; padding-left:18px;">
+                Fecha Fact: ${escapeHtml(g.fecha_factura || '-')}
+              </div>
+            </div>
+            <div class="fuel-hist-details" style="padding-top:8px;">
+              <div class="small muted">
+                Guías: ${g.viajes.map((v) => escapeHtml(v.numero_guia || 'S/N')).join(', ')}
+              </div>
+              <div class="fuel-hist-actions">
+                <button class="btn btn-sm btn-warning" onclick="openReparoModal('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}')">
+                  🛠️ Reparo / Nota de Crédito
+                </button>
+              </div>
+            </div>
           </div>
-          <span class="money">${formatCLP(g.total_neto)} neto</span>
-        </div>
-        <div class="small muted">
-          Fecha Fact: ${escapeHtml(g.fecha_factura || '-')} · Guías: ${g.viajes.map((v) => escapeHtml(v.numero_guia || 'S/N')).join(', ')}
-        </div>
-        <div class="btn-row" style="margin-top:8px;">
-          <button class="btn btn-sm btn-warning" onclick="openReparoModal('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}')">
-            🛠️ Reparo / Nota de Crédito
-          </button>
-        </div>
-      </div>
-    `
-    )
-    .join('');
+        `;
+      })
+      .join('') +
+    (remaining > 0
+      ? `<button class="btn btn-outline btn-block" style="margin-top:8px;" onclick="showMoreInvoiced()">Mostrar más (${remaining} restantes)</button>`
+      : '');
+}
+
+function toggleReparoLogCard(idx) {
+  if (state.reparosExpanded.has(idx)) state.reparosExpanded.delete(idx);
+  else state.reparosExpanded.add(idx);
+  renderReparosLog();
+}
+
+function showMoreReparosLog() {
+  state.reparosLimit += 15;
+  renderReparosLog();
 }
 
 function renderReparosLog() {
@@ -1934,24 +2060,38 @@ function renderReparosLog() {
     container.innerHTML = '<p class="muted">Aún no hay reparos ni notas de crédito registrados.</p>';
     return;
   }
-  container.innerHTML = state.reparosLog
-    .map(
-      (r) => `
-      <div class="pending-item" style="flex-direction:column; gap:4px;">
-        <div class="pending-top" style="width:100%;">
-          <strong>${escapeHtml(r.tipo)} · Fact ${escapeHtml(r.numero_factura)} (${escapeHtml(r.cliente)})</strong>
-          <span class="small muted">${escapeHtml(r.fecha)}</span>
-        </div>
-        <div class="small">
-          ${r.numero_nc ? `NC N° <b>${escapeHtml(r.numero_nc)}</b> · ` : ''}
-          ${r.monto_nc ? `Monto NC Neto: <b>${formatCLP(r.monto_nc)}</b> · ` : ''}
-          ${escapeHtml(r.motivo)}
-        </div>
-        ${r.pdf_nc_url ? `<a class="small" href="${r.pdf_nc_url}" target="_blank" style="color:var(--primary);">📄 Ver PDF Nota de Crédito</a>` : ''}
-      </div>
-    `
-    )
-    .join('');
+  const visible = state.reparosLog.slice(0, state.reparosLimit || 10);
+  const remaining = state.reparosLog.length - visible.length;
+  container.innerHTML =
+    visible
+      .map((r, idx) => {
+        const isOpen = state.reparosExpanded.has(idx);
+        return `
+          <div class="fuel-hist-card ${isOpen ? 'open' : ''}">
+            <div class="fuel-hist-summary" onclick="toggleReparoLogCard(${idx})">
+              <div class="fuel-hist-top">
+                <div>
+                  <span class="fuel-hist-chev">▸</span>
+                  <b>${escapeHtml(r.tipo)}</b> · Fact ${escapeHtml(r.numero_factura)} (${escapeHtml(r.cliente)})
+                </div>
+                <span class="small muted">${escapeHtml(r.fecha)}</span>
+              </div>
+            </div>
+            <div class="fuel-hist-details" style="padding-top:8px;">
+              <div class="small">
+                ${r.numero_nc ? `NC N° <b>${escapeHtml(r.numero_nc)}</b> · ` : ''}
+                ${r.monto_nc ? `Monto NC Neto: <b>${formatCLP(r.monto_nc)}</b> · ` : ''}
+                ${escapeHtml(r.motivo)}
+              </div>
+              ${r.pdf_nc_url ? `<div class="fuel-hist-actions"><a class="btn btn-sm btn-outline" href="${r.pdf_nc_url}" target="_blank">📄 Ver PDF Nota de Crédito</a></div>` : ''}
+            </div>
+          </div>
+        `;
+      })
+      .join('') +
+    (remaining > 0
+      ? `<button class="btn btn-outline btn-block" style="margin-top:8px;" onclick="showMoreReparosLog()">Mostrar más (${remaining} restantes)</button>`
+      : '');
 }
 
 function openReparoModal(factNum, cliente) {
@@ -2996,99 +3136,210 @@ function renderFuelDashboard() {
     }
   }
 
-  // 6) Historial de Compras (agrupado por Guía o Factura para marcar 1 cheque de una vez)
+  // 6) Historial de Compras (compacto, colapsable y con filtros rápidos)
+  renderFuelComprasHistory();
+
+  // 7) Historial de Cargas (compacto, colapsable y con filtros rápidos)
+  renderFuelCargasHistory();
+}
+
+
+function setFuelHistStatus(st) {
+  state.fuel.histStatus = st;
+  state.fuel.histLimit = 10;
+  renderFuelComprasHistory();
+}
+
+function onFuelHistFilterChange() {
+  const mEl = document.getElementById('fuelHistMonthFilter');
+  const sEl = document.getElementById('fuelHistSearch');
+  state.fuel.histMonth = mEl ? mEl.value : 'ALL';
+  state.fuel.histSearch = sEl ? sEl.value.trim().toLowerCase() : '';
+  state.fuel.histLimit = 10;
+  renderFuelComprasHistory();
+}
+
+function toggleFuelHistGroup(groupKey) {
+  if (state.fuel.expandedGroups.has(groupKey)) {
+    state.fuel.expandedGroups.delete(groupKey);
+  } else {
+    state.fuel.expandedGroups.add(groupKey);
+  }
+  renderFuelComprasHistory();
+}
+
+function showMoreFuelHist() {
+  state.fuel.histLimit += 15;
+  renderFuelComprasHistory();
+}
+
+function renderFuelComprasHistory() {
   const compBox = document.getElementById('fuelComprasHistory');
-  if (compBox) {
-    const compras = dash.compras || [];
-    if (!compras.length) {
-      compBox.innerHTML = '<p class="muted">Aún no hay compras registradas.</p>';
-    } else {
-      const groupsMap = new Map();
-      compras.forEach((c) => {
-        const key = c.numero_guia
-          ? `G|${c.fecha}|${c.numero_guia}`
-          : c.numero_factura
-          ? `F|${c.fecha}|${c.numero_factura}`
-          : `I|${c.id}`;
-        if (!groupsMap.has(key)) {
-          groupsMap.set(key, { key, items: [] });
-        }
-        groupsMap.get(key).items.push(c);
-      });
+  if (!compBox) return;
+  const dash = state.fuel.dashboard;
+  const compras = (dash && dash.compras) || [];
 
-      compBox.innerHTML = Array.from(groupsMap.values())
-        .map((grp) => {
-          const items = grp.items;
-          const first = items[0];
-          const sumL = items.reduce((acc, x) => acc + (Number(x.litros) || 0), 0);
-          const sumTot = items.reduce((acc, x) => acc + (Number(x.total) || 0), 0);
-          const allPaid = items.every((x) => x.estado_pago === 'PAGADO' || x.condicion_pago === 'CONTADO');
-          const fechaPago = (items.find((x) => x.fecha_pago) || {}).fecha_pago || '';
-          const guiaUrl = (items.find((x) => x.guia_url) || {}).guia_url || '';
-          const factUrl = (items.find((x) => x.factura_url) || {}).factura_url || '';
-          const docTitle = first.numero_guia
-            ? `Guía ${first.numero_guia}`
-            : first.numero_factura
-            ? `Factura ${first.numero_factura}`
-            : 'Compra s/n';
+  // Agrupar por Guía o Factura
+  const groupsMap = new Map();
+  const monthsSet = new Set();
+  compras.forEach((c) => {
+    const ym = String(c.fecha || '').slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(ym)) monthsSet.add(ym);
+    const key = c.numero_guia
+      ? `G|${c.fecha}|${c.numero_guia}`
+      : c.numero_factura
+      ? `F|${c.fecha}|${c.numero_factura}`
+      : `I|${c.id}`;
+    if (!groupsMap.has(key)) {
+      groupsMap.set(key, { key, items: [] });
+    }
+    groupsMap.get(key).items.push(c);
+  });
 
-          const destBadge =
-            first.destino === 'DIRECTO'
-              ? '<span class="badge badge-info">🚛 Directo</span>'
-              : '<span class="badge badge-ok">🛢️ Estanque</span>';
+  const allGroups = Array.from(groupsMap.values()).map((grp) => {
+    const items = grp.items;
+    const first = items[0];
+    const allPaid = items.every((x) => x.estado_pago === 'PAGADO' || x.condicion_pago === 'CONTADO');
+    return {
+      key: grp.key,
+      items,
+      first,
+      ym: String(first.fecha || '').slice(0, 7),
+      allPaid,
+      sumL: items.reduce((acc, x) => acc + (Number(x.litros) || 0), 0),
+      sumTot: items.reduce((acc, x) => acc + (Number(x.total) || 0), 0),
+      fechaPago: (items.find((x) => x.fecha_pago) || {}).fecha_pago || '',
+      guiaUrl: (items.find((x) => x.guia_url) || {}).guia_url || '',
+      factUrl: (items.find((x) => x.factura_url) || {}).factura_url || ''
+    };
+  });
 
-          const payBadge = allPaid
-            ? `<span class="badge badge-ok">✅ Pagado${fechaPago ? ' (' + escapeHtml(fechaPago) + ')' : ''}</span>`
-            : fechaPago
-            ? `<span class="badge badge-warn">⏳ Pagar: ${escapeHtml(fechaPago)}</span>`
-            : `<span class="badge badge-warn">⏳ Sin fecha pago</span>`;
+  // Poblar selector de meses del historial
+  const mSel = document.getElementById('fuelHistMonthFilter');
+  if (mSel) {
+    const months = Array.from(monthsSet).sort().reverse();
+    const curM = state.fuel.histMonth || 'ALL';
+    mSel.innerHTML =
+      `<option value="ALL" ${curM === 'ALL' ? 'selected' : ''}>Todos los meses</option>` +
+      months
+        .map((m) => `<option value="${escapeHtml(m)}" ${curM === m ? 'selected' : ''}>${escapeHtml(_formatMonthLabel(m))}</option>`)
+        .join('');
+  }
 
-          const docBtn = factUrl
-            ? `<a class="btn btn-sm btn-outline" href="${escapeHtml(factUrl)}" target="_blank" rel="noopener">📄 Ver Factura</a>`
-            : guiaUrl
-            ? `<a class="btn btn-sm btn-outline" href="${escapeHtml(guiaUrl)}" target="_blank" rel="noopener">🖼️ Ver Guía</a>`
+  // Chips de estado con contadores
+  const pendCount = allGroups.filter((g) => !g.allPaid).length;
+  const paidCount = allGroups.filter((g) => g.allPaid).length;
+  const chipsEl = document.getElementById('fuelHistStatusChips');
+  if (chipsEl) {
+    const curSt = state.fuel.histStatus || 'ALL';
+    chipsEl.innerHTML = `
+      <button type="button" class="chip ${curSt === 'ALL' ? 'active' : ''}" onclick="setFuelHistStatus('ALL')">Todos (${allGroups.length})</button>
+      <button type="button" class="chip ${curSt === 'PENDIENTE' ? 'active' : ''}" onclick="setFuelHistStatus('PENDIENTE')">⏳ Pendientes (${pendCount})</button>
+      <button type="button" class="chip ${curSt === 'PAGADO' ? 'active' : ''}" onclick="setFuelHistStatus('PAGADO')">✅ Pagados (${paidCount})</button>
+    `;
+  }
+
+  // Filtrar
+  const q = (state.fuel.histSearch || '').toLowerCase();
+  const filtered = allGroups.filter((g) => {
+    if (state.fuel.histStatus === 'PENDIENTE' && g.allPaid) return false;
+    if (state.fuel.histStatus === 'PAGADO' && !g.allPaid) return false;
+    if (state.fuel.histMonth && state.fuel.histMonth !== 'ALL' && g.ym !== state.fuel.histMonth) return false;
+    if (q) {
+      const hay = [
+        g.first.numero_guia,
+        g.first.numero_factura,
+        g.first.proveedor,
+        g.first.fecha,
+        g.fechaPago,
+        ...g.items.map((x) => `${x.camion} ${x.empresa}`)
+      ]
+        .join(' ')
+        .toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (!filtered.length) {
+    compBox.innerHTML = '<p class="muted">No hay compras que coincidan con este filtro.</p>';
+    return;
+  }
+
+  const visible = filtered.slice(0, state.fuel.histLimit || 10);
+  const remaining = filtered.length - visible.length;
+
+  compBox.innerHTML =
+    visible
+      .map((g) => {
+        const { key, items, first, allPaid, sumL, sumTot, fechaPago, guiaUrl, factUrl } = g;
+        const isOpen = state.fuel.expandedGroups.has(key);
+        const docTitle = first.numero_guia
+          ? `Guía ${first.numero_guia}`
+          : first.numero_factura
+          ? `Factura ${first.numero_factura}`
+          : 'Compra s/n';
+
+        const destBadge =
+          first.destino === 'DIRECTO'
+            ? '<span class="badge badge-info">🚛 Directo</span>'
+            : '<span class="badge badge-ok">🛢️ Estanque</span>';
+
+        const payBadge = allPaid
+          ? `<span class="badge badge-ok">✅ Pagado</span>`
+          : fechaPago
+          ? `<span class="badge badge-warn">⏳ ${escapeHtml(fechaPago)}</span>`
+          : `<span class="badge badge-warn">⏳ Sin fecha</span>`;
+
+        const docBtn = factUrl
+          ? `<a class="btn btn-sm btn-outline" href="${escapeHtml(factUrl)}" target="_blank" rel="noopener">📄 Ver Factura</a>`
+          : guiaUrl
+          ? `<a class="btn btn-sm btn-outline" href="${escapeHtml(guiaUrl)}" target="_blank" rel="noopener">🖼️ Ver Guía</a>`
+          : '';
+
+        const idsJson = escapeHtml(JSON.stringify(items.map((x) => x.id)));
+        const payBtn = allPaid
+          ? `<button class="btn btn-sm btn-outline" onclick='toggleFuelPaymentStatusUI(${idsJson}, "PENDIENTE")'>↩️ Pendiente</button>`
+          : `<button class="btn btn-sm btn-outline" onclick='toggleFuelPaymentStatusUI(${idsJson}, "PAGADO")'>✅ Marcar ${items.length > 1 ? 'guía pagada' : 'pagado'}</button>`;
+
+        const linesHtml =
+          items.length > 1
+            ? items
+                .map(
+                  (it) => `
+                <div class="fuel-hist-line">
+                  <span><b>${escapeHtml(it.camion || 'Estanque')}</b> · ${formatLiters(it.litros)} · ${formatCLP(it.total)}</span>
+                  <span style="display:flex; gap:4px;">
+                    <button class="btn btn-sm btn-outline" style="padding:3px 7px;" onclick="openEditFuelPurchaseModal('${escapeHtml(it.id)}')" title="Editar línea">✏️</button>
+                    <button class="btn btn-sm btn-outline" style="padding:3px 7px;" onclick="deleteFuelPurchaseUI('${escapeHtml(it.id)}')" title="Eliminar línea">🗑️</button>
+                  </span>
+                </div>
+              `
+                )
+                .join('')
             : '';
 
-          const idsJson = escapeHtml(JSON.stringify(items.map((x) => x.id)));
-          const payBtn = allPaid
-            ? `<button class="btn btn-sm btn-outline" onclick='toggleFuelPaymentStatusUI(${idsJson}, "PENDIENTE")'>↩️ Pendiente</button>`
-            : `<button class="btn btn-sm btn-outline" onclick='toggleFuelPaymentStatusUI(${idsJson}, "PAGADO")'>✅ Marcar ${items.length > 1 ? 'guía pagada' : 'pagado'}</button>`;
-
-          const linesHtml =
-            items.length > 1
-              ? `<div style="margin-top:8px; padding-top:8px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:5px;">
-                  ${items
-                    .map(
-                      (it) => `
-                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12.5px;">
-                      <span><b>${escapeHtml(it.camion || 'Estanque')}</b> · ${formatLiters(it.litros)} · ${formatCLP(it.total)}</span>
-                      <span style="display:flex; gap:4px;">
-                        <button class="btn btn-sm btn-outline" style="padding:3px 7px;" onclick="openEditFuelPurchaseModal('${escapeHtml(it.id)}')" title="Editar línea">✏️</button>
-                        <button class="btn btn-sm btn-outline" style="padding:3px 7px;" onclick="deleteFuelPurchaseUI('${escapeHtml(it.id)}')" title="Eliminar línea">🗑️</button>
-                      </span>
-                    </div>
-                  `
-                    )
-                    .join('')}
-                </div>`
-              : '';
-
-          return `
-            <div class="fuel-hist-row">
+        const keyEsc = escapeHtml(key).replace(/'/g, '&#39;');
+        return `
+          <div class="fuel-hist-card ${isOpen ? 'open' : ''}">
+            <div class="fuel-hist-summary" onclick="toggleFuelHistGroup('${keyEsc}')">
               <div class="fuel-hist-top">
-                <div>
-                  <b>${escapeHtml(docTitle)}</b>${items.length === 1 && first.camion ? ` · <b>${escapeHtml(first.camion)}</b>` : ''} · <b>${formatLiters(sumL)}</b>
-                  <span class="small muted">(${escapeHtml(first.fecha)})</span>
+                <div style="min-width:0;">
+                  <span class="fuel-hist-chev">▸</span>
+                  <b>${escapeHtml(docTitle)}</b>${items.length === 1 && first.camion ? ` · <b>${escapeHtml(first.camion)}</b>` : ` · <span class="small muted">${items.length} cam.</span>`}
+                  · <b>${formatLiters(sumL)}</b>
                 </div>
-                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
                   ${destBadge}
                   ${payBadge}
                 </div>
               </div>
-              <div class="small muted" style="margin-top:4px;">
-                ${escapeHtml(first.proveedor || 'Sin proveedor')}
-                ${sumTot ? ` · <b>${formatCLP(sumTot)}</b> (${formatCLP(first.precio_unit)}/L)` : ''}
+              <div class="small muted" style="margin-top:3px; padding-left:18px; display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+                <span>${escapeHtml(first.fecha)} · ${escapeHtml(first.proveedor || 'Sin proveedor')}</span>
+                <b>${sumTot ? formatCLP(sumTot) : ''}</b>
               </div>
+            </div>
+            <div class="fuel-hist-details">
               ${linesHtml}
               <div class="fuel-hist-actions">
                 ${docBtn}
@@ -3097,44 +3348,156 @@ function renderFuelDashboard() {
                 ${items.length === 1 ? `<button class="btn btn-sm btn-outline" onclick="deleteFuelPurchaseUI('${escapeHtml(first.id)}')">🗑️</button>` : ''}
               </div>
             </div>
-          `;
-        })
-        .join('');
+          </div>
+        `;
+      })
+      .join('') +
+    (remaining > 0
+      ? `<button class="btn btn-outline btn-block" style="margin-top:8px;" onclick="showMoreFuelHist()">Mostrar más (${remaining} restantes)</button>`
+      : '');
+}
+
+
+function setFuelCargasTruck(truck) {
+  state.fuel.cargasTruck = truck;
+  state.fuel.cargasLimit = 10;
+  renderFuelCargasHistory();
+}
+
+function onFuelCargasFilterChange() {
+  const mEl = document.getElementById('fuelCargasMonthFilter');
+  const sEl = document.getElementById('fuelCargasSearch');
+  state.fuel.cargasMonth = mEl ? mEl.value : 'ALL';
+  state.fuel.cargasSearch = sEl ? sEl.value.trim().toLowerCase() : '';
+  state.fuel.cargasLimit = 10;
+  renderFuelCargasHistory();
+}
+
+function toggleFuelCargaCard(loadId) {
+  if (state.fuel.cargasExpanded.has(loadId)) {
+    state.fuel.cargasExpanded.delete(loadId);
+  } else {
+    state.fuel.cargasExpanded.add(loadId);
+  }
+  renderFuelCargasHistory();
+}
+
+function showMoreFuelCargas() {
+  state.fuel.cargasLimit += 15;
+  renderFuelCargasHistory();
+}
+
+function renderFuelCargasHistory() {
+  const cargBox = document.getElementById('fuelCargasHistory');
+  if (!cargBox) return;
+  const dash = state.fuel.dashboard;
+  const cargas = (dash && dash.cargas) || [];
+
+  const monthsSet = new Set();
+  const trucksCount = {};
+  let tercerosCount = 0;
+  cargas.forEach((c) => {
+    const ym = String(c.fecha || '').slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(ym)) monthsSet.add(ym);
+    if (c.tipo_camion === 'TERCERO') {
+      tercerosCount++;
+    } else if (c.camion) {
+      trucksCount[c.camion] = (trucksCount[c.camion] || 0) + 1;
     }
+  });
+
+  // Selector de meses
+  const mSel = document.getElementById('fuelCargasMonthFilter');
+  if (mSel) {
+    const months = Array.from(monthsSet).sort().reverse();
+    const curM = state.fuel.cargasMonth || 'ALL';
+    mSel.innerHTML =
+      `<option value="ALL" ${curM === 'ALL' ? 'selected' : ''}>Todos los meses</option>` +
+      months
+        .map((m) => `<option value="${escapeHtml(m)}" ${curM === m ? 'selected' : ''}>${escapeHtml(_formatMonthLabel(m))}</option>`)
+        .join('');
   }
 
-  // 7) Historial de Cargas
-  const cargBox = document.getElementById('fuelCargasHistory');
-  if (cargBox) {
-    const cargas = dash.cargas || [];
-    if (!cargas.length) {
-      cargBox.innerHTML = '<p class="muted">Aún no hay cargas registradas.</p>';
-    } else {
-      cargBox.innerHTML = cargas
-        .map((c) => {
-          const origBadge =
-            c.origen === 'DIRECTO'
-              ? '<span class="badge badge-info">Directo</span>'
-              : c.tipo_camion === 'TERCERO'
-              ? '<span class="badge badge-warn">Tercero</span>'
-              : '<span class="badge badge-ok">Estanque</span>';
-          return `
-            <div class="fuel-hist-row">
+  // Chips por camión
+  const chipsEl = document.getElementById('fuelCargasTruckChips');
+  if (chipsEl) {
+    const curT = state.fuel.cargasTruck || 'ALL';
+    const ownPlates = Object.keys(trucksCount).sort();
+    chipsEl.innerHTML =
+      `<button type="button" class="chip ${curT === 'ALL' ? 'active' : ''}" onclick="setFuelCargasTruck('ALL')">Todos (${cargas.length})</button>` +
+      ownPlates
+        .map(
+          (pat) =>
+            `<button type="button" class="chip ${curT === pat ? 'active' : ''}" onclick="setFuelCargasTruck('${escapeHtml(pat)}')">${escapeHtml(pat)} (${trucksCount[pat]})</button>`
+        )
+        .join('') +
+      (tercerosCount > 0
+        ? `<button type="button" class="chip ${curT === 'TERCERO' ? 'active' : ''}" onclick="setFuelCargasTruck('TERCERO')">Terceros (${tercerosCount})</button>`
+        : '');
+  }
+
+  // Filtrar
+  const q = (state.fuel.cargasSearch || '').toLowerCase();
+  const filtered = cargas.filter((c) => {
+    const ym = String(c.fecha || '').slice(0, 7);
+    if (state.fuel.cargasTruck === 'TERCERO' && c.tipo_camion !== 'TERCERO') return false;
+    if (state.fuel.cargasTruck && state.fuel.cargasTruck !== 'ALL' && state.fuel.cargasTruck !== 'TERCERO' && c.camion !== state.fuel.cargasTruck) return false;
+    if (state.fuel.cargasMonth && state.fuel.cargasMonth !== 'ALL' && ym !== state.fuel.cargasMonth) return false;
+    if (q) {
+      const hay = `${c.camion} ${c.fecha} ${c.origen} ${c.chofer_tercero || ''} ${c.nota || ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (!filtered.length) {
+    cargBox.innerHTML = '<p class="muted">No hay cargas que coincidan con este filtro.</p>';
+    return;
+  }
+
+  const visible = filtered.slice(0, state.fuel.cargasLimit || 10);
+  const remaining = filtered.length - visible.length;
+
+  cargBox.innerHTML =
+    visible
+      .map((c) => {
+        const isOpen = state.fuel.cargasExpanded.has(c.id);
+        const origBadge =
+          c.origen === 'DIRECTO'
+            ? '<span class="badge badge-info">Directo</span>'
+            : c.tipo_camion === 'TERCERO'
+            ? '<span class="badge badge-warn">Tercero</span>'
+            : '<span class="badge badge-ok">Estanque</span>';
+        const idEsc = escapeHtml(c.id).replace(/'/g, '&#39;');
+        const detailTxt = [c.chofer_tercero ? `Chofer: ${c.chofer_tercero}` : '', c.nota || ''].filter(Boolean).join(' · ');
+
+        return `
+          <div class="fuel-hist-card ${isOpen ? 'open' : ''}">
+            <div class="fuel-hist-summary" onclick="toggleFuelCargaCard('${idEsc}')">
               <div class="fuel-hist-top">
                 <div>
+                  <span class="fuel-hist-chev">▸</span>
                   <b>${escapeHtml(c.camion)}</b> · <b>${formatLiters(c.litros)}</b>
                   <span class="small muted">(${escapeHtml(c.fecha)})</span>
                 </div>
-                <div style="display:flex; align-items:center; gap:6px;">
-                  ${origBadge}
-                  ${c.origen !== 'DIRECTO' ? `<button class="btn btn-sm btn-outline" onclick="deleteFuelLoadUI('${escapeHtml(c.id)}')">🗑️</button>` : ''}
-                </div>
+                ${origBadge}
               </div>
-              ${(c.chofer_tercero || c.nota) ? `<div class="small muted" style="margin-top:4px;">${escapeHtml([c.chofer_tercero, c.nota].filter(Boolean).join(' · '))}</div>` : ''}
             </div>
-          `;
-        })
-        .join('');
-    }
-  }
+            <div class="fuel-hist-details" style="padding-top:8px;">
+              ${detailTxt ? `<div class="small muted">${escapeHtml(detailTxt)}</div>` : '<div class="small muted">Sin observaciones.</div>'}
+              <div class="fuel-hist-actions">
+                ${
+                  c.origen !== 'DIRECTO'
+                    ? `<button class="btn btn-sm btn-outline" onclick="deleteFuelLoadUI('${idEsc}')">🗑️ Eliminar carga</button>`
+                    : `<span class="small muted">Carga automática desde compra directa (se elimina desde Compras).</span>`
+                }
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join('') +
+    (remaining > 0
+      ? `<button class="btn btn-outline btn-block" style="margin-top:8px;" onclick="showMoreFuelCargas()">Mostrar más (${remaining} restantes)</button>`
+      : '');
 }
