@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=19" />
+  <link rel="stylesheet" href="./styles.css?v=20" />
 </head>
 <body>
   <header class="app-header">
@@ -41,20 +41,21 @@
         </div>
         <div class="hero-content">
           <h1 class="hero-title">Centro de Operaciones</h1>
+          <div id="homeUserBadge" class="home-user-badge" style="display:none;"></div>
         </div>
       </div>
 
       <div class="module-grid">
-        <button class="module-tile tile-blue" onclick="openModule('facturacion')">
+        <button id="tile-facturacion" class="module-tile tile-blue" onclick="openModule('facturacion')">
           <div class="tile-icon">🧾</div>
           <div class="tile-body">
-            <div class="tile-title">Registro y Facturación</div>
-            <div class="tile-desc">Capturar guías con IA, facturar SII, PDF y reparos/NC</div>
+            <div id="tile-fact-title" class="tile-title">Registro y Facturación</div>
+            <div id="tile-fact-desc" class="tile-desc">Capturar guías con IA, facturar SII, PDF y reparos/NC</div>
           </div>
           <div class="tile-arrow">›</div>
         </button>
 
-        <button class="module-tile tile-amber" onclick="openModule('combustible')">
+        <button id="tile-combustible" class="module-tile tile-amber" onclick="openModule('combustible')">
           <div class="tile-icon">⛽</div>
           <div class="tile-body">
             <div class="tile-title">Combustible y Rendimiento</div>
@@ -63,11 +64,11 @@
           <div class="tile-arrow">›</div>
         </button>
 
-        <button class="module-tile tile-slate" onclick="openModule('ajustes')">
+        <button id="tile-ajustes" class="module-tile tile-slate" onclick="openModule('ajustes')">
           <div class="tile-icon">⚙️</div>
           <div class="tile-body">
-            <div class="tile-title">Ajustes, Clientes y Flota</div>
-            <div class="tile-desc">Conexión Google, correos de clientes y camiones / RUTs</div>
+            <div id="tile-ajustes-title" class="tile-title">Ajustes, Clientes y Flota</div>
+            <div id="tile-ajustes-desc" class="tile-desc">Conexión Google, clientes, flota y permisos de usuarios</div>
           </div>
           <div class="tile-arrow">›</div>
         </button>
@@ -136,10 +137,10 @@
     <section id="tab-facturar" class="tab-panel">
       <div class="card">
         <div class="card-title">
-          <span>Pendientes por Facturar</span>
+          <span id="pendingCardTitle">Pendientes por Facturar</span>
           <button class="btn btn-sm btn-outline" onclick="loadPendingTrips()">🔄 Actualizar</button>
         </div>
-        <p class="muted" style="margin:0;">
+        <p id="pendingCardDesc" class="muted" style="margin:0;">
           Selecciona un cliente y marca los viajes que vas a facturar ahora (todos juntos o por separado).
         </p>
 
@@ -220,10 +221,10 @@
     <section id="tab-reparos" class="tab-panel">
       <div class="card">
         <div class="card-title">
-          <span>Facturas Emitidas — Reparos y Notas de Crédito</span>
+          <span id="reparosCardTitle">Facturas Emitidas — Reparos y Notas de Crédito</span>
           <button class="btn btn-sm btn-outline" onclick="loadInvoicedHistory()">🔄 Actualizar</button>
         </div>
-        <p class="muted" style="margin:0 0 10px;">
+        <p id="reparosCardDesc" class="muted" style="margin:0 0 10px;">
           Si hubo un error de valor, datos o necesitas emitir una Nota de Crédito, busca la factura aquí y registra el reparo.
         </p>
         <div class="fuel-filter-row" style="margin-bottom:10px;">
@@ -243,8 +244,9 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 4: AJUSTES (3 SUB-PESTAÑAS) ==================== -->
+    <!-- ==================== TAB 4: AJUSTES (4 SUB-PESTAÑAS) ==================== -->
     <section id="tab-ajustes-conexion" class="tab-panel">
+      <div id="inviteWelcomeBanner" class="success-box" style="display:none; margin-top:0; margin-bottom:12px;"></div>
       <div class="card">
         <div class="card-title"><span>Conexión con Google Drive / Apps Script</span></div>
         <p class="muted" style="margin:0 0 10px;">
@@ -257,13 +259,22 @@
           </div>
           <div class="field full">
             <label>PIN de acceso personal</label>
-            <input id="cfgPin" type="password" placeholder="Tu clave configurada en Apps Script" />
+            <input id="cfgPin" type="password" placeholder="Tu clave personal" />
           </div>
         </div>
         <div class="btn-row" style="margin-top:12px;">
           <button class="btn btn-primary" style="flex:1;" onclick="saveConnectionSettings()">💾 Guardar y Probar</button>
+          <button id="btnLogoutPin" class="btn btn-outline" style="display:none;" onclick="logoutPinSession()">🚪 Salir</button>
         </div>
         <div id="connDetails" class="small muted" style="margin-top:10px;"></div>
+      </div>
+
+      <div id="myPermissionsCard" class="card" style="display:none;">
+        <div class="card-title">
+          <span id="myPermTitle">Mi Acceso y Permisos</span>
+          <span class="badge badge-info">Usuario</span>
+        </div>
+        <div id="myPermissionsList" class="perm-summary-list"></div>
       </div>
     </section>
 
@@ -298,9 +309,23 @@
       </div>
     </section>
 
+    <section id="tab-ajustes-usuarios" class="tab-panel">
+      <div class="card">
+        <div class="card-title">
+          <span>Usuarios y Permisos</span>
+          <button class="btn btn-sm btn-outline" onclick="addUserPermissionRow()">+ Usuario</button>
+        </div>
+        <p class="muted" style="margin:0 0 10px;">
+          Crea accesos con PIN propio para tu familia o equipo. Tu <b>PIN de Admin General</b> siempre mantiene control total (incluye Facturar SII, Reparos/NC y Ajustes). Se guarda en <code>App_Usuarios_Permisos</code>.
+        </p>
+        <div id="usersConfigList"></div>
+        <button class="btn btn-success btn-block" onclick="saveUsersPermissions()">💾 Guardar Usuarios y Permisos en Sheets</button>
+      </div>
+    </section>
+
     <!-- ==================== MÓDULO 1: COMBUSTIBLE — COMPRAS ==================== -->
     <section id="tab-comb-compras" class="tab-panel">
-      <div class="card">
+      <div id="fuelPurchaseFormCard" class="card">
         <div class="card-title">
           <span>1. Registrar Compra de Petróleo (Guía o Factura PDF)</span>
           <span class="badge badge-info">IA + Manual</span>
@@ -405,7 +430,7 @@
         </button>
       </div>
 
-      <div class="card">
+      <div id="fuelComprasHistoryCard" class="card">
         <div class="card-title">
           <span>Historial de Compras y Facturas</span>
           <button class="btn btn-sm btn-outline" onclick="loadFuelDashboard(true)">🔄 Actualizar</button>
@@ -427,10 +452,10 @@
     <section id="tab-comb-cargas" class="tab-panel">
       <div id="fuelCargasTankMini" class="tank-mini-bar">
         <span>🛢️ Estanque 7.000 L: <b id="miniTankStock">—</b></span>
-        <button class="btn btn-sm btn-outline" onclick="openInitialBalanceModal()">⚖️ Saldo inicial</button>
+        <button class="btn btn-sm btn-outline btn-init-bal" onclick="openInitialBalanceModal()">⚖️ Saldo inicial</button>
       </div>
 
-      <div class="card">
+      <div id="fuelLoadFormCard" class="card">
         <div class="card-title">
           <span>Registrar Carga / Relleno desde Estanque</span>
         </div>
@@ -509,7 +534,7 @@
       <div class="card">
         <div class="card-title">
           <span>Estanque Propio (7.000 L)</span>
-          <button class="btn btn-sm btn-outline" onclick="openInitialBalanceModal()">⚖️ Saldo inicial</button>
+          <button class="btn btn-sm btn-outline btn-init-bal" onclick="openInitialBalanceModal()">⚖️ Saldo inicial</button>
         </div>
         <div id="fuelTankGaugeBox">
           <p class="muted">Cargando nivel del estanque...</p>
@@ -551,11 +576,11 @@
     </button>
     <button class="nav-btn" data-tab="facturar" onclick="switchTab('facturar')">
       <span class="ico">🧾</span>
-      <span>Facturar</span>
+      <span id="navLabelFacturar">Facturar</span>
     </button>
     <button class="nav-btn" data-tab="reparos" onclick="switchTab('reparos')">
       <span class="ico">🛠️</span>
-      <span>Reparos/NC</span>
+      <span id="navLabelReparos">Reparos/NC</span>
     </button>
   </nav>
 
@@ -588,6 +613,10 @@
     <button class="nav-btn" data-tab="ajustes-flota" onclick="switchTab('ajustes-flota')">
       <span class="ico">🚛</span>
       <span>Flota/RUTs</span>
+    </button>
+    <button class="nav-btn" data-tab="ajustes-usuarios" onclick="switchTab('ajustes-usuarios')">
+      <span class="ico">🔐</span>
+      <span>Usuarios</span>
     </button>
   </nav>
 
@@ -881,6 +910,6 @@
   </div>
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=19"></script>
+  <script src="./app.js?v=20"></script>
 </body>
 </html>

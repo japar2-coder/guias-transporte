@@ -1358,3 +1358,84 @@ textarea {
     grid-template-columns: 1fr;
   }
 }
+
+/* ========================= USUARIOS Y PERMISOS ========================= */
+.home-user-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #e0f2fe;
+}
+
+.perm-group-title {
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--primary);
+  margin: 12px 0 6px;
+}
+
+.perm-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 4px;
+}
+
+.perm-toggle-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.perm-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(51, 65, 85, 0.75);
+  border-radius: 9px;
+  font-size: 13px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.perm-toggle-row span {
+  min-width: 0;
+  word-break: break-word;
+}
+
+.perm-toggle-row input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  accent-color: var(--primary);
+}
+
+.pin-input-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+
+.pin-input-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.perm-summary-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}

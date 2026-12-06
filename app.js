@@ -6,6 +6,7 @@ const STORAGE_PIN_KEY = 'stp_gas_pin';
 const state = {
   connected: false,
   currentModule: 'inicio',
+  authUser: null,
   catalog: {
     clientes: [],
     choferes: [],
@@ -13,7 +14,8 @@ const state = {
     flota_propia: [],
     flota_empresas: [],
     detalle_col_j_options: ['', 'POR PAGAR', 'PORTEO', 'SIN IVA'],
-    client_configs: []
+    client_configs: [],
+    usuarios_permisos: []
   },
   // Etapa 1
   photoQueue: [], // [{ id, name, base64, dataUrl, sizeKb }]
@@ -33,6 +35,8 @@ const state = {
   reparosLimit: 10,
   reparosExpanded: new Set(),
   clientsExpanded: new Set(),
+  usersExpanded: new Set(),
+  usersPinVisible: new Set(),
   // Módulo 1: Combustible
   fuel: {
     guidePhoto: null, // { name, base64, dataUrl, mimeType }
@@ -71,12 +75,34 @@ document.addEventListener('DOMContentLoaded', () => {
   resetFuelPurchaseForm();
   openModule('inicio');
 
+  // Soporte de enlace de invitación: ?api=<url>&u=<nombre>
+  let invitedUserName = '';
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const apiParam = (params.get('api') || '').trim();
+    const uParam = (params.get('u') || '').trim();
+    if (apiParam && /^https:\/\/script\.google\.com\//i.test(apiParam)) {
+      localStorage.setItem(STORAGE_URL_KEY, apiParam);
+      invitedUserName = uParam;
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+  } catch (e) {}
+
   const savedUrl = localStorage.getItem(STORAGE_URL_KEY) || '';
   const savedPin = localStorage.getItem(STORAGE_PIN_KEY) || '';
   document.getElementById('cfgUrl').value = savedUrl;
   document.getElementById('cfgPin').value = savedPin;
 
-  if (savedUrl && savedPin) {
+  if (invitedUserName && !savedPin) {
+    const banner = document.getElementById('inviteWelcomeBanner');
+    if (banner) {
+      banner.innerHTML = `<b>👋 ¡Hola ${escapeHtml(invitedUserName)}!</b> La conexión con Google ya quedó configurada automáticamente. Solo ingresa tu <b>PIN personal</b> abajo y presiona <b>Guardar y Probar</b>.`;
+      banner.style.display = 'block';
+    }
+    openModule('ajustes');
+    const pinEl = document.getElementById('cfgPin');
+    if (pinEl) setTimeout(() => pinEl.focus(), 200);
+  } else if (savedUrl && savedPin) {
     testConnection(true);
   } else {
     document.getElementById('setupBanner').style.display = 'block';
@@ -196,7 +222,218 @@ function openLightbox(src, title = 'Documento') {
   document.getElementById('lightboxModal').classList.add('open');
 }
 
+/* ========================= PERMISOS Y ROLES ========================= */
+function isAdmin() {
+  if (!state.authUser) return true; // antes de conectar, vista por defecto
+  return Boolean(state.authUser.is_admin);
+}
+
+function hasPerm(permKey) {
+  if (isAdmin()) return true;
+  return Boolean(state.authUser && state.authUser.permisos && state.authUser.permisos[permKey]);
+}
+
+function canAccessModule(mod) {
+  if (!state.connected || isAdmin()) return true;
+  if (mod === 'facturacion') {
+    return hasPerm('viajes_ver') || hasPerm('viajes_capturar') || hasPerm('viajes_editar');
+  }
+  if (mod === 'combustible') {
+    return hasPerm('comb_ver') || hasPerm('comb_comprar') || hasPerm('comb_cargar') || hasPerm('comb_editar');
+  }
+  return true; // inicio y ajustes (conexión)
+}
+
+function getDefaultTabForModule(mod) {
+  if (mod === 'facturacion') {
+    if (hasPerm('viajes_capturar')) return 'capturar';
+    if (hasPerm('viajes_ver') || hasPerm('viajes_editar')) return 'facturar';
+    return 'reparos';
+  }
+  if (mod === 'combustible') {
+    if (hasPerm('comb_comprar') || hasPerm('comb_ver') || hasPerm('comb_editar')) return 'comb-compras';
+    if (hasPerm('comb_cargar')) return 'comb-cargas';
+    return 'comb-rendimiento';
+  }
+  if (mod === 'ajustes') return 'ajustes-conexion';
+  return 'inicio';
+}
+
+function applyPermissionsUI() {
+  const admin = isAdmin();
+  const user = state.authUser;
+
+  // Badge en Hero Home
+  const homeBadge = document.getElementById('homeUserBadge');
+  if (homeBadge) {
+    if (state.connected && user) {
+      homeBadge.style.display = 'inline-flex';
+      homeBadge.textContent = admin ? '👑 Admin General' : `👤 ${user.nombre}`;
+    } else {
+      homeBadge.style.display = 'none';
+    }
+  }
+
+  // Tarjetas del Hub de Inicio
+  const tileFact = document.getElementById('tile-facturacion');
+  const tileComb = document.getElementById('tile-combustible');
+  if (tileFact) tileFact.style.display = canAccessModule('facturacion') ? 'flex' : 'none';
+  if (tileComb) tileComb.style.display = canAccessModule('combustible') ? 'flex' : 'none';
+
+  const tFactTitle = document.getElementById('tile-fact-title');
+  const tFactDesc = document.getElementById('tile-fact-desc');
+  if (tFactTitle && tFactDesc) {
+    if (admin) {
+      tFactTitle.textContent = 'Registro y Facturación';
+      tFactDesc.textContent = 'Capturar guías con IA, facturar SII, PDF y reparos/NC';
+    } else {
+      tFactTitle.textContent = 'Viajes y Guías';
+      tFactDesc.textContent = hasPerm('viajes_capturar')
+        ? 'Capturar guías con IA y consultar viajes / facturas'
+        : 'Consultar viajes pendientes e historial de facturas';
+    }
+  }
+
+  const tAjTitle = document.getElementById('tile-ajustes-title');
+  const tAjDesc = document.getElementById('tile-ajustes-desc');
+  if (tAjTitle && tAjDesc) {
+    if (admin) {
+      tAjTitle.textContent = 'Ajustes, Clientes y Flota';
+      tAjDesc.textContent = 'Conexión Google, clientes, flota y permisos de usuarios';
+    } else {
+      tAjTitle.textContent = 'Mi Conexión y Sesión';
+      tAjDesc.textContent = 'Estado de conexión, permisos activos y cambio de PIN';
+    }
+  }
+
+  // Navegación Módulo Viajes / Facturación
+  const navBtnCap = document.querySelector('#nav-facturacion .nav-btn[data-tab="capturar"]');
+  const navBtnFact = document.querySelector('#nav-facturacion .nav-btn[data-tab="facturar"]');
+  const navBtnRep = document.querySelector('#nav-facturacion .nav-btn[data-tab="reparos"]');
+  if (navBtnCap) navBtnCap.style.display = hasPerm('viajes_capturar') ? 'flex' : 'none';
+  if (navBtnFact) navBtnFact.style.display = (hasPerm('viajes_ver') || hasPerm('viajes_editar') || admin) ? 'flex' : 'none';
+  if (navBtnRep) navBtnRep.style.display = (hasPerm('viajes_ver') || admin) ? 'flex' : 'none';
+
+  const lblFact = document.getElementById('navLabelFacturar');
+  const lblRep = document.getElementById('navLabelReparos');
+  if (lblFact) lblFact.textContent = admin ? 'Facturar' : 'Pendientes';
+  if (lblRep) lblRep.textContent = admin ? 'Reparos/NC' : 'Historial';
+
+  const pTitle = document.getElementById('pendingCardTitle');
+  const pDesc = document.getElementById('pendingCardDesc');
+  if (pTitle && pDesc) {
+    if (admin) {
+      pTitle.textContent = 'Pendientes por Facturar';
+      pDesc.textContent = 'Selecciona un cliente y marca los viajes que vas a facturar ahora (todos juntos o por separado).';
+    } else {
+      pTitle.textContent = 'Viajes Pendientes';
+      pDesc.textContent = hasPerm('viajes_editar')
+        ? 'Consulta o edita los viajes pendientes por cliente.'
+        : 'Vista de consulta de viajes pendientes por cliente.';
+    }
+  }
+
+  const rTitle = document.getElementById('reparosCardTitle');
+  const rDesc = document.getElementById('reparosCardDesc');
+  if (rTitle && rDesc) {
+    if (admin) {
+      rTitle.textContent = 'Facturas Emitidas — Reparos y Notas de Crédito';
+      rDesc.textContent = 'Si hubo un error de valor, datos o necesitas emitir una Nota de Crédito, busca la factura aquí y registra el reparo.';
+    } else {
+      rTitle.textContent = 'Historial de Facturas Emitidas';
+      rDesc.textContent = 'Consulta las facturas emitidas por mes, cliente, guía o contenedor.';
+    }
+  }
+
+  // Navegación y tarjetas Módulo Combustible
+  const navBtnComp = document.querySelector('#nav-combustible .nav-btn[data-tab="comb-compras"]');
+  const navBtnCarg = document.querySelector('#nav-combustible .nav-btn[data-tab="comb-cargas"]');
+  const navBtnRend = document.querySelector('#nav-combustible .nav-btn[data-tab="comb-rendimiento"]');
+  if (navBtnComp) navBtnComp.style.display = (hasPerm('comb_ver') || hasPerm('comb_comprar') || hasPerm('comb_editar')) ? 'flex' : 'none';
+  if (navBtnCarg) navBtnCarg.style.display = (hasPerm('comb_ver') || hasPerm('comb_cargar') || hasPerm('comb_editar')) ? 'flex' : 'none';
+  if (navBtnRend) navBtnRend.style.display = (hasPerm('comb_ver') || hasPerm('comb_editar')) ? 'flex' : 'none';
+
+  const fuelFormCard = document.getElementById('fuelPurchaseFormCard');
+  const fuelHistCard = document.getElementById('fuelComprasHistoryCard');
+  const fuelLoadCard = document.getElementById('fuelLoadFormCard');
+  if (fuelFormCard) fuelFormCard.style.display = hasPerm('comb_comprar') ? 'block' : 'none';
+  if (fuelHistCard) fuelHistCard.style.display = (hasPerm('comb_ver') || hasPerm('comb_editar') || hasPerm('comb_comprar')) ? 'block' : 'none';
+  if (fuelLoadCard) fuelLoadCard.style.display = hasPerm('comb_cargar') ? 'block' : 'none';
+
+  document.querySelectorAll('.btn-init-bal').forEach((b) => {
+    b.style.display = hasPerm('comb_editar') ? 'inline-flex' : 'none';
+  });
+
+  // Navegación Ajustes (solo Admin ve Clientes, Flota y Usuarios)
+  const navAj = document.getElementById('nav-ajustes');
+  ['ajustes-clientes', 'ajustes-flota', 'ajustes-usuarios'].forEach((t) => {
+    const b = document.querySelector(`#nav-ajustes .nav-btn[data-tab="${t}"]`);
+    if (b) b.style.display = admin ? 'flex' : 'none';
+  });
+  if (navAj && state.currentModule === 'ajustes') {
+    navAj.style.display = admin ? 'flex' : 'none';
+  }
+
+  // Tarjeta "Mis Permisos Activos" para usuarios no-admin
+  const myPermCard = document.getElementById('myPermissionsCard');
+  const myPermList = document.getElementById('myPermissionsList');
+  const myPermTitle = document.getElementById('myPermTitle');
+  if (myPermCard && myPermList) {
+    if (state.connected && !admin && user) {
+      myPermCard.style.display = 'block';
+      if (myPermTitle) myPermTitle.textContent = `Permisos de ${user.nombre}`;
+      const badges = [];
+      if (hasPerm('viajes_ver')) badges.push('<span class="badge badge-info">👁️ Ver viajes</span>');
+      if (hasPerm('viajes_capturar')) badges.push('<span class="badge badge-ok">📷 Capturar viajes</span>');
+      if (hasPerm('viajes_editar')) badges.push('<span class="badge badge-warn">✏️ Editar viajes</span>');
+      if (hasPerm('comb_ver')) badges.push('<span class="badge badge-info">📊 Ver combustible</span>');
+      if (hasPerm('comb_comprar')) badges.push('<span class="badge badge-ok">🛢️ Subir compras petróleo</span>');
+      if (hasPerm('comb_cargar')) badges.push('<span class="badge badge-ok">⛽ Registrar cargas</span>');
+      if (hasPerm('comb_editar')) badges.push('<span class="badge badge-warn">✏️ Editar combustible</span>');
+      myPermList.innerHTML = badges.length
+        ? badges.join('')
+        : '<span class="small muted">Sin módulos habilitados aún. Pide al Administrador que active tus permisos.</span>';
+    } else {
+      myPermCard.style.display = 'none';
+    }
+  }
+
+  const logoutBtn = document.getElementById('btnLogoutPin');
+  if (logoutBtn) logoutBtn.style.display = state.connected ? 'inline-flex' : 'none';
+
+  // Re-renderizar listas ya cargadas para aplicar visibilidad de botones
+  if (state.pendingTrips.length) renderPendingSection();
+  if (state.invoicedGroups.length) renderInvoicedHistory();
+  if (state.fuel.dashboard) {
+    renderFuelComprasHistory();
+    renderFuelCargasHistory();
+  }
+}
+
+function logoutPinSession() {
+  if (!confirm('¿Cerrar tu sesión y borrar el PIN guardado en este dispositivo?')) return;
+  localStorage.removeItem(STORAGE_PIN_KEY);
+  document.getElementById('cfgPin').value = '';
+  state.connected = false;
+  state.authUser = null;
+  state.pendingTrips = [];
+  state.invoicedGroups = [];
+  state.fuel.dashboard = null;
+  const pill = document.getElementById('connPill');
+  pill.textContent = 'Sin configurar';
+  pill.className = 'status-pill';
+  document.getElementById('connDetails').innerHTML = '';
+  document.getElementById('setupBanner').style.display = 'block';
+  applyPermissionsUI();
+  openModule('ajustes');
+  showToast('Sesión cerrada. Ingresa un PIN para volver a conectar.', 'info');
+}
+
 function openModule(mod) {
+  if (mod !== 'inicio' && mod !== 'ajustes' && !canAccessModule(mod)) {
+    showToast('No tienes permiso para acceder a este módulo.', 'err');
+    return;
+  }
   state.currentModule = mod;
   const backBtn = document.getElementById('btnBackHome');
   const titleEl = document.getElementById('headerTitle');
@@ -216,24 +453,24 @@ function openModule(mod) {
     switchTab('inicio');
   } else if (mod === 'facturacion') {
     backBtn.style.display = 'inline-flex';
-    titleEl.textContent = 'Registro y Facturación';
-    subEl.textContent = 'Guías · SII · Reparos';
+    titleEl.textContent = isAdmin() ? 'Registro y Facturación' : 'Viajes y Guías';
+    subEl.textContent = isAdmin() ? 'Guías · SII · Reparos' : 'Consulta · Guías';
     navFact.style.display = 'flex';
-    switchTab('capturar');
+    switchTab(getDefaultTabForModule('facturacion'));
   } else if (mod === 'combustible') {
     backBtn.style.display = 'inline-flex';
     titleEl.textContent = 'Combustible';
     subEl.textContent = 'Estanque 7.000 L · Flota';
     navComb.style.display = 'flex';
-    switchTab('comb-compras');
+    switchTab(getDefaultTabForModule('combustible'));
     if (state.connected && !state.fuel.dashboard) {
       loadFuelDashboard(false);
     }
   } else if (mod === 'ajustes') {
     backBtn.style.display = 'inline-flex';
-    titleEl.textContent = 'Ajustes y Flota';
-    subEl.textContent = 'Conexión · Clientes · RUTs';
-    if (navAj) navAj.style.display = 'flex';
+    titleEl.textContent = isAdmin() ? 'Ajustes y Flota' : 'Mi Conexión';
+    subEl.textContent = isAdmin() ? 'Conexión · Clientes · Flota · Usuarios' : 'Sesión y permisos';
+    if (navAj) navAj.style.display = isAdmin() ? 'flex' : 'none';
     switchTab('ajustes-conexion');
   }
 }
@@ -244,6 +481,9 @@ function switchTab(tabName) {
     openModule('ajustes');
     return;
   }
+  if (!isAdmin() && (tabName === 'ajustes-clientes' || tabName === 'ajustes-flota' || tabName === 'ajustes-usuarios')) {
+    tabName = 'ajustes-conexion';
+  }
   const navFact = document.getElementById('nav-facturacion');
   const navComb = document.getElementById('nav-combustible');
   const navAj = document.getElementById('nav-ajustes');
@@ -251,8 +491,8 @@ function switchTab(tabName) {
   if ((tabName === 'capturar' || tabName === 'facturar' || tabName === 'reparos') && state.currentModule !== 'facturacion') {
     state.currentModule = 'facturacion';
     document.getElementById('btnBackHome').style.display = 'inline-flex';
-    document.getElementById('headerTitle').textContent = 'Registro y Facturación';
-    document.getElementById('headerSub').textContent = 'Guías · SII · Reparos';
+    document.getElementById('headerTitle').textContent = isAdmin() ? 'Registro y Facturación' : 'Viajes y Guías';
+    document.getElementById('headerSub').textContent = isAdmin() ? 'Guías · SII · Reparos' : 'Consulta · Guías';
     navFact.style.display = 'flex';
     navComb.style.display = 'none';
     if (navAj) navAj.style.display = 'none';
@@ -269,11 +509,11 @@ function switchTab(tabName) {
   if (tabName.startsWith('ajustes-') && state.currentModule !== 'ajustes') {
     state.currentModule = 'ajustes';
     document.getElementById('btnBackHome').style.display = 'inline-flex';
-    document.getElementById('headerTitle').textContent = 'Ajustes y Flota';
-    document.getElementById('headerSub').textContent = 'Conexión · Clientes · RUTs';
+    document.getElementById('headerTitle').textContent = isAdmin() ? 'Ajustes y Flota' : 'Mi Conexión';
+    document.getElementById('headerSub').textContent = isAdmin() ? 'Conexión · Clientes · Flota · Usuarios' : 'Sesión y permisos';
     navFact.style.display = 'none';
     navComb.style.display = 'none';
-    if (navAj) navAj.style.display = 'flex';
+    if (navAj) navAj.style.display = isAdmin() ? 'flex' : 'none';
   }
 
   document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
@@ -345,22 +585,28 @@ async function testConnection(silent = false) {
     const res = await apiCall('get_catalog', {});
     state.connected = true;
     state.catalog = res.catalog;
-    pill.textContent = '● Conectado';
+    state.authUser = res.auth_user || { is_admin: true, id: 'ADMIN', nombre: 'Admin General', permisos: {} };
+    pill.textContent = state.authUser.is_admin ? '● Admin' : `● ${state.authUser.nombre}`;
     pill.className = 'status-pill ok';
     document.getElementById('setupBanner').style.display = 'none';
+    const invBanner = document.getElementById('inviteWelcomeBanner');
+    if (invBanner) invBanner.style.display = 'none';
 
     const info = res.status || {};
     document.getElementById('connDetails').innerHTML = `
+      <div><b>Sesión:</b> ${escapeHtml(state.authUser.nombre)} ${state.authUser.is_admin ? '(Admin General)' : '(Usuario)'}</div>
       <div><b>Planilla:</b> ${escapeHtml(info.spreadsheet_name || 'Conectada')}</div>
       <div><b>Carpeta Facturas:</b> ${escapeHtml(info.root_folder_name || 'Facturas Sociedad')}</div>
       <div><b>Carpeta Combustible:</b> ${escapeHtml(info.fuel_folder_name || 'Combustible')}</div>
-      <div><b>Cuenta Gmail:</b> ${escapeHtml(info.user_email || 'Activa')}</div>
+      ${info.user_email ? `<div><b>Cuenta Gmail:</b> ${escapeHtml(info.user_email)}</div>` : ''}
       <div><b>Gemini API Key:</b> ${info.gemini_configured ? '✅ Configurada' : '❌ Falta configurar GEMINI_API_KEY en Apps Script'}</div>
     `;
     renderClientConfigs();
     renderFlotaConfigs();
+    renderUsersConfig();
     populateFuelTruckSelects();
-    if (!silent) showToast('Conectado correctamente a Google Drive y Sheets.', 'ok');
+    applyPermissionsUI();
+    if (!silent) showToast(`Conectado como ${state.authUser.nombre}.`, 'ok');
   } catch (err) {
     state.connected = false;
     pill.textContent = '● Sin conexión';
@@ -1066,26 +1312,34 @@ function renderPendingSection() {
     `;
   }
 
+  const canEditPending = hasPerm('viajes_editar');
+  const canBillPending = isAdmin();
+  const showCheckboxes = canBillPending || canEditPending;
+
   listEl.innerHTML = `
-    ${naveChipsHtml}
+    ${canBillPending ? naveChipsHtml : ''}
     <div class="btn-row" style="margin-bottom:10px; justify-content:space-between; align-items:center;">
       <span class="small muted">${filtered.length} viaje(s) pendiente(s) de <b>${escapeHtml(state.selectedClientFilter)}</b></span>
-      <div class="btn-row">
-        <button class="btn btn-sm btn-outline" onclick="selectAllPendingForClient(true)">Marcar todos</button>
-        <button class="btn btn-sm btn-outline" onclick="selectAllPendingForClient(false)">Ninguno</button>
-        <button class="btn btn-sm btn-danger" onclick="deleteSelectedPendingTrips()" ${selectedForClient.length === 0 ? 'disabled' : ''}>🗑️ Eliminar${selectedForClient.length ? ` (${selectedForClient.length})` : ''}</button>
-      </div>
+      ${
+        showCheckboxes
+          ? `<div class="btn-row">
+              <button class="btn btn-sm btn-outline" onclick="selectAllPendingForClient(true)">Marcar todos</button>
+              <button class="btn btn-sm btn-outline" onclick="selectAllPendingForClient(false)">Ninguno</button>
+              ${canEditPending ? `<button class="btn btn-sm btn-danger" onclick="deleteSelectedPendingTrips()" ${selectedForClient.length === 0 ? 'disabled' : ''}>🗑️ Eliminar${selectedForClient.length ? ` (${selectedForClient.length})` : ''}</button>` : ''}
+            </div>`
+          : ''
+      }
     </div>
     ${filtered
       .map((t) => {
-        const checked = state.selectedPendingRows.has(t.row_num);
+        const checked = showCheckboxes && state.selectedPendingRows.has(t.row_num);
         const photoBadge =
           t.fotos_count > 0
             ? `<span class="badge badge-verde">📷 ${t.fotos_count} foto(s)</span>`
             : `<span class="badge badge-amarillo">⚠️ Sin fotos</span>`;
         return `
           <div class="pending-item ${checked ? 'selected' : ''}">
-            <input type="checkbox" ${checked ? 'checked' : ''} onchange="togglePendingRow(${t.row_num}, this.checked)" />
+            ${showCheckboxes ? `<input type="checkbox" ${checked ? 'checked' : ''} onchange="togglePendingRow(${t.row_num}, this.checked)" />` : ''}
             <div class="pending-body">
               <div class="pending-top">
                 <strong>Guía ${escapeHtml(t.numero_guia || 'S/N')} · ${escapeHtml(t.contenedor || 'S/N')}</strong>
@@ -1099,7 +1353,7 @@ function renderPendingSection() {
               </div>
               <div class="btn-row" style="margin-top:7px; align-items:center;">
                 ${photoBadge}
-                <button class="btn btn-sm btn-outline" onclick="openEditPendingModal(${t.row_num})">✏️ Editar / +Fotos</button>
+                ${canEditPending ? `<button class="btn btn-sm btn-outline" onclick="openEditPendingModal(${t.row_num})">✏️ Editar / +Fotos</button>` : ''}
               </div>
             </div>
           </div>
@@ -1176,6 +1430,10 @@ async function deleteSelectedPendingTrips() {
 
 function updateBillingBox() {
   const box = document.getElementById('billingBox');
+  if (!isAdmin()) {
+    box.style.display = 'none';
+    return;
+  }
   const selected = state.pendingTrips.filter((t) => state.selectedPendingRows.has(t.row_num));
 
   if (!selected.length) {
@@ -2028,11 +2286,15 @@ function renderInvoicedHistory() {
               <div class="small muted">
                 Guías: ${g.viajes.map((v) => escapeHtml(v.numero_guia || 'S/N')).join(', ')}
               </div>
-              <div class="fuel-hist-actions">
-                <button class="btn btn-sm btn-warning" onclick="openReparoModal('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}')">
-                  🛠️ Reparo / Nota de Crédito
-                </button>
-              </div>
+              ${
+                isAdmin()
+                  ? `<div class="fuel-hist-actions">
+                      <button class="btn btn-sm btn-warning" onclick="openReparoModal('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}')">
+                        🛠️ Reparo / Nota de Crédito
+                      </button>
+                    </div>`
+                  : ''
+              }
             </div>
           </div>
         `;
@@ -3297,8 +3559,11 @@ function renderFuelComprasHistory() {
           ? `<a class="btn btn-sm btn-outline" href="${escapeHtml(guiaUrl)}" target="_blank" rel="noopener">🖼️ Ver Guía</a>`
           : '';
 
+        const canFuelEdit = hasPerm('comb_editar');
         const idsJson = escapeHtml(JSON.stringify(items.map((x) => x.id)));
-        const payBtn = allPaid
+        const payBtn = !canFuelEdit
+          ? ''
+          : allPaid
           ? `<button class="btn btn-sm btn-outline" onclick='toggleFuelPaymentStatusUI(${idsJson}, "PENDIENTE")'>↩️ Pendiente</button>`
           : `<button class="btn btn-sm btn-outline" onclick='toggleFuelPaymentStatusUI(${idsJson}, "PAGADO")'>✅ Marcar ${items.length > 1 ? 'guía pagada' : 'pagado'}</button>`;
 
@@ -3309,10 +3574,14 @@ function renderFuelComprasHistory() {
                   (it) => `
                 <div class="fuel-hist-line">
                   <span><b>${escapeHtml(it.camion || 'Estanque')}</b> · ${formatLiters(it.litros)} · ${formatCLP(it.total)}</span>
-                  <span style="display:flex; gap:4px;">
-                    <button class="btn btn-sm btn-outline" style="padding:3px 7px;" onclick="openEditFuelPurchaseModal('${escapeHtml(it.id)}')" title="Editar línea">✏️</button>
-                    <button class="btn btn-sm btn-outline" style="padding:3px 7px;" onclick="deleteFuelPurchaseUI('${escapeHtml(it.id)}')" title="Eliminar línea">🗑️</button>
-                  </span>
+                  ${
+                    canFuelEdit
+                      ? `<span style="display:flex; gap:4px;">
+                          <button class="btn btn-sm btn-outline" style="padding:3px 7px;" onclick="openEditFuelPurchaseModal('${escapeHtml(it.id)}')" title="Editar línea">✏️</button>
+                          <button class="btn btn-sm btn-outline" style="padding:3px 7px;" onclick="deleteFuelPurchaseUI('${escapeHtml(it.id)}')" title="Eliminar línea">🗑️</button>
+                        </span>`
+                      : ''
+                  }
                 </div>
               `
                 )
@@ -3344,8 +3613,8 @@ function renderFuelComprasHistory() {
               <div class="fuel-hist-actions">
                 ${docBtn}
                 ${payBtn}
-                <button class="btn btn-sm btn-outline" onclick="openEditFuelPurchaseModal('${escapeHtml(first.id)}')">✏️ Editar</button>
-                ${items.length === 1 ? `<button class="btn btn-sm btn-outline" onclick="deleteFuelPurchaseUI('${escapeHtml(first.id)}')">🗑️</button>` : ''}
+                ${canFuelEdit ? `<button class="btn btn-sm btn-outline" onclick="openEditFuelPurchaseModal('${escapeHtml(first.id)}')">✏️ Editar</button>` : ''}
+                ${canFuelEdit && items.length === 1 ? `<button class="btn btn-sm btn-outline" onclick="deleteFuelPurchaseUI('${escapeHtml(first.id)}')">🗑️</button>` : ''}
               </div>
             </div>
           </div>
@@ -3485,13 +3754,17 @@ function renderFuelCargasHistory() {
             </div>
             <div class="fuel-hist-details" style="padding-top:8px;">
               ${detailTxt ? `<div class="small muted">${escapeHtml(detailTxt)}</div>` : '<div class="small muted">Sin observaciones.</div>'}
-              <div class="fuel-hist-actions">
-                ${
-                  c.origen !== 'DIRECTO'
-                    ? `<button class="btn btn-sm btn-outline" onclick="deleteFuelLoadUI('${idEsc}')">🗑️ Eliminar carga</button>`
-                    : `<span class="small muted">Carga automática desde compra directa (se elimina desde Compras).</span>`
-                }
-              </div>
+              ${
+                hasPerm('comb_editar')
+                  ? `<div class="fuel-hist-actions">
+                      ${
+                        c.origen !== 'DIRECTO'
+                          ? `<button class="btn btn-sm btn-outline" onclick="deleteFuelLoadUI('${idEsc}')">🗑️ Eliminar carga</button>`
+                          : `<span class="small muted">Carga automática desde compra directa (se elimina desde Compras).</span>`
+                      }
+                    </div>`
+                  : ''
+              }
             </div>
           </div>
         `;
@@ -3500,4 +3773,278 @@ function renderFuelCargasHistory() {
     (remaining > 0
       ? `<button class="btn btn-outline btn-block" style="margin-top:8px;" onclick="showMoreFuelCargas()">Mostrar más (${remaining} restantes)</button>`
       : '');
+}
+
+/* ========================= GESTIÓN DE USUARIOS Y PERMISOS (ADMIN) ========================= */
+function _summarizeUserPerms(p) {
+  const perms = p || {};
+  const writeKeys = ['viajes_capturar', 'viajes_editar', 'comb_comprar', 'comb_cargar', 'comb_editar'];
+  const readKeys = ['viajes_ver', 'comb_ver'];
+  const writes = writeKeys.filter((k) => perms[k]).length;
+  const reads = readKeys.filter((k) => perms[k]).length;
+  if (writes === 0 && reads === 0) return 'Sin permisos';
+  if (writes === 0) return 'Solo lectura';
+  return `${reads + writes} permisos`;
+}
+
+function toggleUserCard(idx) {
+  if (state.usersExpanded.has(idx)) state.usersExpanded.delete(idx);
+  else state.usersExpanded.add(idx);
+  renderUsersConfig();
+}
+
+function toggleUserPinVisibility(idx) {
+  if (state.usersPinVisible.has(idx)) state.usersPinVisible.delete(idx);
+  else state.usersPinVisible.add(idx);
+  renderUsersConfig();
+}
+
+function generateRandomPin(idx) {
+  const list = state.catalog.usuarios_permisos || [];
+  if (!list[idx]) return;
+  const pin = String(Math.floor(1000 + Math.random() * 9000));
+  list[idx].pin = pin;
+  state.usersPinVisible.add(idx);
+  renderUsersConfig();
+}
+
+function addUserPermissionRow() {
+  if (!Array.isArray(state.catalog.usuarios_permisos)) state.catalog.usuarios_permisos = [];
+  const idx = state.catalog.usuarios_permisos.length;
+  state.catalog.usuarios_permisos.push({
+    id: '',
+    nombre: '',
+    pin: String(Math.floor(1000 + Math.random() * 9000)),
+    activo: true,
+    permisos: {
+      viajes_ver: true,
+      viajes_capturar: false,
+      viajes_editar: false,
+      comb_ver: true,
+      comb_comprar: false,
+      comb_cargar: false,
+      comb_editar: false
+    },
+    nota: ''
+  });
+  state.usersExpanded.add(idx);
+  state.usersPinVisible.add(idx);
+  renderUsersConfig();
+}
+
+function removeUserPermissionRow(idx) {
+  const list = state.catalog.usuarios_permisos || [];
+  const u = list[idx];
+  if (!u) return;
+  if (!confirm(`¿Eliminar el acceso de "${u.nombre || 'este usuario'}"? (Recuerda presionar Guardar para aplicar el cambio).`)) return;
+  list.splice(idx, 1);
+  state.usersExpanded.clear();
+  state.usersPinVisible.clear();
+  renderUsersConfig();
+}
+
+function updateUserField(idx, field, val) {
+  const list = state.catalog.usuarios_permisos || [];
+  if (!list[idx]) return;
+  list[idx][field] = val;
+}
+
+function updateUserPerm(idx, permKey, val) {
+  const list = state.catalog.usuarios_permisos || [];
+  if (!list[idx]) return;
+  if (!list[idx].permisos) list[idx].permisos = {};
+  list[idx].permisos[permKey] = Boolean(val);
+}
+
+function applyUserPreset(idx, preset) {
+  const list = state.catalog.usuarios_permisos || [];
+  if (!list[idx]) return;
+  if (preset === 'readonly') {
+    list[idx].permisos = {
+      viajes_ver: true,
+      viajes_capturar: false,
+      viajes_editar: false,
+      comb_ver: true,
+      comb_comprar: false,
+      comb_cargar: false,
+      comb_editar: false
+    };
+  } else if (preset === 'fuel_photos') {
+    list[idx].permisos = {
+      viajes_ver: true,
+      viajes_capturar: false,
+      viajes_editar: false,
+      comb_ver: true,
+      comb_comprar: true,
+      comb_cargar: false,
+      comb_editar: false
+    };
+  } else if (preset === 'operator') {
+    list[idx].permisos = {
+      viajes_ver: true,
+      viajes_capturar: true,
+      viajes_editar: false,
+      comb_ver: true,
+      comb_comprar: true,
+      comb_cargar: true,
+      comb_editar: false
+    };
+  }
+  renderUsersConfig();
+  showToast('Preset aplicado. Recuerda guardar los cambios.', 'info');
+}
+
+async function copyUserInviteLink(idx) {
+  const list = state.catalog.usuarios_permisos || [];
+  const u = list[idx];
+  if (!u) return;
+  const gasUrl = (localStorage.getItem(STORAGE_URL_KEY) || '').trim();
+  if (!gasUrl) {
+    showToast('Primero configura la URL de Apps Script en Conexión.', 'err');
+    return;
+  }
+  const baseUrl = window.location.origin + window.location.pathname;
+  const inviteUrl = `${baseUrl}?api=${encodeURIComponent(gasUrl)}&u=${encodeURIComponent(u.nombre || 'Usuario')}`;
+  const msg =
+    `Hola ${u.nombre || ''}! Aquí tienes el acceso a la App de Transporte Pardo Ampuero:\n` +
+    `${inviteUrl}\n\n` +
+    `Al abrir el enlace, solo ingresa tu PIN personal: ${u.pin || '(pendiente)'}\n` +
+    `(Luego puedes tocar "Agregar a la pantalla de inicio" para dejarla como app).`;
+
+  try {
+    await navigator.clipboard.writeText(msg);
+    showToast(`📲 Invitación copiada para ${u.nombre || 'usuario'}. ¡Pégala en WhatsApp!`, 'ok');
+  } catch (e) {
+    prompt('Copia este mensaje para enviarlo por WhatsApp:', msg);
+  }
+}
+
+function renderUsersConfig() {
+  const container = document.getElementById('usersConfigList');
+  if (!container) return;
+  const list = state.catalog.usuarios_permisos || [];
+
+  if (!list.length) {
+    container.innerHTML = '<p class="muted">Aún no has creado usuarios adicionales. Toca <b>+ Usuario</b> para darle acceso a tu papá, hermano o equipo.</p>';
+    return;
+  }
+
+  container.innerHTML = list
+    .map((u, idx) => {
+      const p = u.permisos || {};
+      const isOpen = state.usersExpanded.has(idx);
+      const showPin = state.usersPinVisible.has(idx);
+      const statusBadge = u.activo !== false
+        ? '<span class="badge badge-ok">✅ Activo</span>'
+        : '<span class="badge badge-rojo">⛔ Desactivado</span>';
+      const permBadge = `<span class="badge badge-info">${escapeHtml(_summarizeUserPerms(p))}</span>`;
+
+      return `
+        <div class="fuel-hist-card ${isOpen ? 'open' : ''}">
+          <div class="fuel-hist-summary" onclick="toggleUserCard(${idx})">
+            <div class="fuel-hist-top">
+              <div style="min-width:0;">
+                <span class="fuel-hist-chev">▸</span>
+                <b>👤 ${escapeHtml(u.nombre || 'Nuevo usuario')}</b>
+                ${u.nota ? `<span class="small muted"> · ${escapeHtml(u.nota)}</span>` : ''}
+              </div>
+              <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+                ${permBadge}
+                ${statusBadge}
+              </div>
+            </div>
+          </div>
+          <div class="fuel-hist-details" style="padding-top:10px;">
+            <div class="form-grid">
+              <div class="field">
+                <label>Nombre *</label>
+                <input type="text" value="${escapeHtml(u.nombre || '')}" placeholder="Ej. Papá" onchange="updateUserField(${idx}, 'nombre', this.value)" />
+              </div>
+              <div class="field">
+                <label>PIN personal (mín. 4) *</label>
+                <div class="pin-input-row">
+                  <input type="${showPin ? 'text' : 'password'}" value="${escapeHtml(u.pin || '')}" placeholder="Ej. 4821" onchange="updateUserField(${idx}, 'pin', this.value)" />
+                  <button type="button" class="btn btn-sm btn-outline" onclick="toggleUserPinVisibility(${idx})" title="Mostrar/Ocultar PIN">${showPin ? '🙈' : '👁️'}</button>
+                  <button type="button" class="btn btn-sm btn-outline" onclick="generateRandomPin(${idx})" title="Generar PIN aleatorio">🎲</button>
+                </div>
+              </div>
+              <div class="field full">
+                <label>Nota (opcional)</label>
+                <input type="text" value="${escapeHtml(u.nota || '')}" placeholder="Ej. Dueño YW8114" onchange="updateUserField(${idx}, 'nota', this.value)" />
+              </div>
+            </div>
+
+            <label class="checkbox-row" style="margin-top:8px;">
+              <input type="checkbox" ${u.activo !== false ? 'checked' : ''} onchange="updateUserField(${idx}, 'activo', this.checked); renderUsersConfig();" />
+              <span><b>Acceso activo</b> (desmarca para pausar sin borrar el usuario)</span>
+            </label>
+
+            <div class="perm-group-title">Presets rápidos</div>
+            <div class="perm-presets">
+              <button type="button" class="btn btn-sm btn-outline" onclick="applyUserPreset(${idx}, 'readonly')">👁️ Solo lectura</button>
+              <button type="button" class="btn btn-sm btn-outline" onclick="applyUserPreset(${idx}, 'fuel_photos')">⛽ + Fotos Combustible</button>
+              <button type="button" class="btn btn-sm btn-outline" onclick="applyUserPreset(${idx}, 'operator')">📝 Operador</button>
+            </div>
+
+            <div class="perm-group-title">Viajes (Facturar SII y Reparos son solo Admin)</div>
+            <div class="perm-toggle-grid">
+              <label class="perm-toggle-row">
+                <span>👁️ Ver viajes pendientes e historial de facturas</span>
+                <input type="checkbox" ${p.viajes_ver ? 'checked' : ''} onchange="updateUserPerm(${idx}, 'viajes_ver', this.checked)" />
+              </label>
+              <label class="perm-toggle-row">
+                <span>📷 Subir fotos y capturar viajes nuevos</span>
+                <input type="checkbox" ${p.viajes_capturar ? 'checked' : ''} onchange="updateUserPerm(${idx}, 'viajes_capturar', this.checked)" />
+              </label>
+              <label class="perm-toggle-row">
+                <span>✏️ Editar / eliminar viajes pendientes</span>
+                <input type="checkbox" ${p.viajes_editar ? 'checked' : ''} onchange="updateUserPerm(${idx}, 'viajes_editar', this.checked)" />
+              </label>
+            </div>
+
+            <div class="perm-group-title">Combustible</div>
+            <div class="perm-toggle-grid">
+              <label class="perm-toggle-row">
+                <span>📊 Ver panel, estanque, historial y rendimiento</span>
+                <input type="checkbox" ${p.comb_ver ? 'checked' : ''} onchange="updateUserPerm(${idx}, 'comb_ver', this.checked)" />
+              </label>
+              <label class="perm-toggle-row">
+                <span>🛢️ Subir fotos de guías / compras de petróleo</span>
+                <input type="checkbox" ${p.comb_comprar ? 'checked' : ''} onchange="updateUserPerm(${idx}, 'comb_comprar', this.checked)" />
+              </label>
+              <label class="perm-toggle-row">
+                <span>⛽ Registrar cargas de estanque / camión</span>
+                <input type="checkbox" ${p.comb_cargar ? 'checked' : ''} onchange="updateUserPerm(${idx}, 'comb_cargar', this.checked)" />
+              </label>
+              <label class="perm-toggle-row">
+                <span>✏️ Editar, marcar pagado o eliminar combustible</span>
+                <input type="checkbox" ${p.comb_editar ? 'checked' : ''} onchange="updateUserPerm(${idx}, 'comb_editar', this.checked)" />
+              </label>
+            </div>
+
+            <div class="fuel-hist-actions" style="margin-top:12px;">
+              <button type="button" class="btn btn-sm btn-primary" onclick="copyUserInviteLink(${idx})">📲 Copiar link WhatsApp</button>
+              <button type="button" class="btn btn-sm btn-danger" onclick="removeUserPermissionRow(${idx})">🗑️ Eliminar</button>
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+async function saveUsersPermissions() {
+  showLoader('Guardando usuarios y permisos en Google Sheets...');
+  try {
+    const res = await apiCall('save_users_permissions', {
+      usuarios_permisos: state.catalog.usuarios_permisos || []
+    });
+    state.catalog.usuarios_permisos = res.usuarios_permisos || [];
+    renderUsersConfig();
+    showToast('✅ Usuarios y permisos guardados en Google Sheets.', 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
 }
