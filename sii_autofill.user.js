@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SII Autofill — Transportes Pardo Ampuero
 // @namespace    https://japar2-coder.github.io/guias-transporte/
-// @version      1.0.0
+// @version      1.1.0
 // @description  Autocompleta en 1 clic el formulario Emitir Factura del portal gratuito del SII desde un paquete copiado de app_guias_movil (compatible con Firefox Android y PC).
 // @match        https://*.sii.cl/cgi-bin/Portal001/mipeGenFacEx.cgi*
 // @grant        GM_getValue
@@ -473,6 +473,7 @@
       if (!navigator.clipboard || typeof navigator.clipboard.readText !== 'function') {
         throw new Error('permission');
       }
+      showBarStatus('info', '👆 Si aparece el botón negro "Pegar", tócalo para autocompletar al instante.');
       const text = await navigator.clipboard.readText();
       const pkg = parsePackageText(text);
       applyPackage(pkg);
@@ -486,7 +487,7 @@
       ) {
         if (manualBoxEl) manualBoxEl.classList.add('open');
         if (manualTaEl) manualTaEl.focus();
-        showBarStatus('warn', 'Toca el recuadro de abajo, pega el paquete y pulsa "Aplicar".');
+        showBarStatus('warn', 'Pega el paquete abajo (se aplicará solo apenas lo pegues).');
       } else {
         showBarStatus('err', msg);
       }
@@ -540,6 +541,18 @@
       if (manualBoxEl.classList.contains('open')) manualTaEl.focus();
     });
     document.getElementById('stp-manual-apply').addEventListener('click', handleManualAutofill);
+    manualTaEl.addEventListener('input', () => {
+      const val = manualTaEl.value.trim();
+      if (val.startsWith('{') && val.includes('"guias-stp-sii"') && val.endsWith('}')) {
+        try {
+          const pkg = parsePackageText(val);
+          manualTaEl.blur();
+          manualBoxEl.classList.remove('open');
+          manualTaEl.value = '';
+          applyPackage(pkg);
+        } catch {}
+      }
+    });
     document.getElementById('stp-min-btn').addEventListener('click', () => {
       barEl.classList.toggle('stp-minimized');
     });
