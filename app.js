@@ -2537,6 +2537,97 @@ async function toggleFuelPaymentStatusUI(purchaseId, targetStatus) {
   }
 }
 
+function updateEditFuelPayDateAuto() {
+  const baseDate = document.getElementById('efpFecha').value || todayIso();
+  const cond = document.getElementById('efpCondPago').value;
+  if (cond === 'CREDITO_15') {
+    document.getElementById('efpFechaPago').value = _addDaysIso(baseDate, 15);
+    document.getElementById('efpEstadoPago').value = 'PENDIENTE';
+  } else if (cond === 'CONTADO') {
+    document.getElementById('efpFechaPago').value = baseDate;
+    document.getElementById('efpEstadoPago').value = 'PAGADO';
+  }
+}
+
+function openEditFuelPurchaseModal(purchaseId) {
+  const dash = state.fuel.dashboard;
+  const item = dash && (dash.compras || []).find((c) => c.id === purchaseId);
+  if (!item) return;
+
+  const fleet = getActiveOwnFleet();
+  const selCam = document.getElementById('efpCamion');
+  selCam.innerHTML =
+    `<option value="">— Sin camión —</option>` +
+    fleet.map((f) => `<option value="${escapeHtml(f.patente)}">${escapeHtml(f.patente)} (${escapeHtml(f.rut)})</option>`).join('') +
+    (item.camion && !fleet.some((f) => f.patente === item.camion)
+      ? `<option value="${escapeHtml(item.camion)}">${escapeHtml(item.camion)}</option>`
+      : '');
+
+  document.getElementById('efpId').value = item.id;
+  document.getElementById('efpFecha').value = item.fecha || todayIso();
+  document.getElementById('efpGuia').value = item.numero_guia || '';
+  document.getElementById('efpFactura').value = item.numero_factura || '';
+  document.getElementById('efpProveedor').value = item.proveedor || '';
+  selCam.value = item.camion || '';
+  document.getElementById('efpLitros').value = item.litros || '';
+  document.getElementById('efpPrecio').value = item.precio_unit || '';
+  document.getElementById('efpNota').value = item.nota || '';
+
+  const cond = item.condicion_pago || 'CREDITO_15';
+  document.getElementById('efpCondPago').value = cond;
+  document.getElementById('efpFechaPago').value =
+    item.fecha_pago || (cond === 'CREDITO_15' ? _addDaysIso(item.fecha || todayIso(), 15) : item.fecha || todayIso());
+  document.getElementById('efpEstadoPago').value =
+    item.estado_pago || (cond === 'CONTADO' ? 'PAGADO' : 'PENDIENTE');
+
+  // Detectar si hay más líneas con la misma guía y fecha
+  const siblings = (dash.compras || []).filter(
+    (c) => item.numero_guia && c.numero_guia === item.numero_guia && c.fecha === item.fecha
+  );
+  const bulkWrap = document.getElementById('efpBulkWrap');
+  if (siblings.length > 1) {
+    bulkWrap.style.display = 'flex';
+    document.getElementById('efpApplyToGuide').checked = true;
+    document.getElementById('efpBulkLabel').textContent =
+      `Aplicar forma/fecha/estado de pago a las ${siblings.length} líneas de la Guía ${item.numero_guia}`;
+  } else {
+    bulkWrap.style.display = 'none';
+    document.getElementById('efpApplyToGuide').checked = false;
+  }
+
+  document.getElementById('editFuelPurchaseModal').classList.add('open');
+}
+
+async function submitEditFuelPurchase() {
+  const purchase_id = document.getElementById('efpId').value;
+  if (!purchase_id) return;
+  showLoader('Guardando cambios en compra...');
+  try {
+    const res = await apiCall('update_fuel_purchase', {
+      purchase_id,
+      fecha: document.getElementById('efpFecha').value,
+      numero_guia: document.getElementById('efpGuia').value.trim(),
+      numero_factura: document.getElementById('efpFactura').value.trim(),
+      proveedor: document.getElementById('efpProveedor').value.trim(),
+      camion: document.getElementById('efpCamion').value,
+      litros: Number(document.getElementById('efpLitros').value) || 0,
+      precio_unit: Number(document.getElementById('efpPrecio').value) || 0,
+      condicion_pago: document.getElementById('efpCondPago').value,
+      fecha_pago: document.getElementById('efpFechaPago').value,
+      estado_pago: document.getElementById('efpEstadoPago').value,
+      nota: document.getElementById('efpNota').value.trim(),
+      apply_payment_to_guide: document.getElementById('efpApplyToGuide').checked
+    });
+    closeModal('editFuelPurchaseModal');
+    showToast(`✅ Compra actualizada (${res.updated_rows || 1} fila(s)).`, 'ok');
+    await loadFuelDashboard(true);
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
 function openAttachFuelInvoiceModal(purchaseId) {
   const dash = state.fuel.dashboard;
   const item = dash && (dash.compras || []).find((c) => c.id === purchaseId);
@@ -2948,6 +3039,7 @@ function renderFuelDashboard() {
               <div class="fuel-hist-actions">
                 ${guiaLink}
                 ${factBtn}
+                <button class="btn btn-sm btn-outline" onclick="openEditFuelPurchaseModal('${escapeHtml(c.id)}')">✏️ Editar</button>
                 ${payBtn}
                 <button class="btn btn-sm btn-outline" onclick="deleteFuelPurchaseUI('${escapeHtml(c.id)}')">🗑️</button>
               </div>
