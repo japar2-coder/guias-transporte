@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         SII Autofill — Transportes Pardo Ampuero
 // @namespace    https://japar2-coder.github.io/guias-transporte/
-// @version      1.1.0
+// @version      1.2.0
 // @description  Autocompleta en 1 clic el formulario Emitir Factura del portal gratuito del SII desde un paquete copiado de app_guias_movil (compatible con Firefox Android y PC).
 // @match        https://*.sii.cl/cgi-bin/Portal001/mipeGenFacEx.cgi*
 // @grant        GM_getValue
@@ -179,11 +179,48 @@
     return c + siiLineasXFrase(desc.substring(0, ind0));
   }
 
+  function inferCiudadFromComuna(comunaRaw) {
+    const c = String(comunaRaw || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .toUpperCase();
+    if (!c) return '';
+
+    const santiagoComunas = new Set([
+      'SANTIAGO', 'CERRILLOS', 'CERRO NAVIA', 'CONCHALI', 'EL BOSQUE',
+      'ESTACION CENTRAL', 'HUECHURABA', 'INDEPENDENCIA', 'LA CISTERNA',
+      'LA FLORIDA', 'LA GRANJA', 'LA PINTANA', 'LA REINA', 'LAS CONDES',
+      'LO BARNECHEA', 'LO ESPEJO', 'LO PRADO', 'MACUL', 'MAIPU', 'NUNOA',
+      'PEDRO AGUIRRE CERDA', 'PENALOLEN', 'PROVIDENCIA', 'PUDAHUEL',
+      'QUILICURA', 'QUINTA NORMAL', 'RECOLETA', 'RENCA', 'SAN JOAQUIN',
+      'SAN MIGUEL', 'SAN RAMON', 'VITACURA', 'PUENTE ALTO', 'SAN BERNARDO',
+      'COLINA', 'LAMPA', 'PADRE HURTADO', 'PENAFLOR', 'TALAGANTE', 'BUIN', 'PAINE'
+    ]);
+    if (santiagoComunas.has(c)) return 'SANTIAGO';
+    return c.slice(0, 15).trim();
+  }
+
+  function autofillCiudadIfEmpty(form) {
+    const ciudadEl = form.elements['EFXP_CIUDAD_RECEP'];
+    const comunaEl = form.elements['EFXP_CMNA_RECEP'];
+    if (!ciudadEl || !comunaEl) return '';
+    if (String(ciudadEl.value || '').trim()) return '';
+    const inferred = inferCiudadFromComuna(comunaEl.value);
+    if (!inferred) return '';
+    ciudadEl.value = inferred;
+    dispatchFieldEvents(ciudadEl);
+    return inferred;
+  }
+
   function fillInvoiceLines(pkg) {
     const form = getForm();
     if (!form) {
       return { ok: false, kind: 'err', message: 'No se encontró el formulario VIEW_EFXP del SII.' };
     }
+
+    const ciudadAuto = autofillCiudadIfEmpty(form);
 
     const warnings = [];
     let lineas = pkg.lineas.slice();
@@ -275,8 +312,11 @@
 
     const header = `✅ ${pkg.cliente || 'Factura'} (${lineas.length} ${lineas.length === 1 ? 'línea' : 'líneas'})`;
     const totalsLine = `Neto SII: ${formatClp(netoSii)} · Total c/IVA: ${formatClp(totalSii)}`;
+    const ciudadLine = ciudadAuto ? `📍 Ciudad completada: ${ciudadAuto}` : '';
     const footer = 'Revisa los datos y pulsa "Validar y visualizar".';
-    const fullMsg = [header, totalsLine, ...warnings.map((w) => '⚠️ ' + w), footer].join('\n');
+    const fullMsg = [header, totalsLine, ciudadLine, ...warnings.map((w) => '⚠️ ' + w), footer]
+      .filter(Boolean)
+      .join('\n');
 
     const tbl = document.getElementById('myTable');
     if (tbl && typeof tbl.scrollIntoView === 'function') {
