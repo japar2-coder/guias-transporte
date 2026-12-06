@@ -2524,11 +2524,17 @@ async function deleteFuelPurchaseUI(purchaseId) {
   }
 }
 
-async function toggleFuelPaymentStatusUI(purchaseId, targetStatus) {
+async function toggleFuelPaymentStatusUI(purchaseIdsArg, targetStatus) {
+  const ids = Array.isArray(purchaseIdsArg) ? purchaseIdsArg : [purchaseIdsArg];
   showLoader('Actualizando estado de pago...');
   try {
-    await apiCall('update_fuel_payment_status', { purchase_id: purchaseId, estado_pago: targetStatus });
-    showToast(targetStatus === 'PAGADO' ? '✅ Marcado como pagado.' : '⏳ Marcado como pendiente.', 'ok');
+    const res = await apiCall('update_fuel_payment_status', { purchase_ids: ids, estado_pago: targetStatus });
+    showToast(
+      targetStatus === 'PAGADO'
+        ? `✅ Marcado como pagado (${res.updated_count || ids.length} línea(s)).`
+        : `⏳ Marcado como pendiente (${res.updated_count || ids.length} línea(s)).`,
+      'ok'
+    );
     await loadFuelDashboard(true);
   } catch (err) {
     showToast(err.message, 'err');
@@ -2990,42 +2996,89 @@ function renderFuelDashboard() {
     }
   }
 
-  // 6) Historial de Compras
+  // 6) Historial de Compras (agrupado por Guía o Factura para marcar 1 cheque de una vez)
   const compBox = document.getElementById('fuelComprasHistory');
   if (compBox) {
     const compras = dash.compras || [];
     if (!compras.length) {
       compBox.innerHTML = '<p class="muted">Aún no hay compras registradas.</p>';
     } else {
-      compBox.innerHTML = compras
-        .map((c) => {
+      const groupsMap = new Map();
+      compras.forEach((c) => {
+        const key = c.numero_guia
+          ? `G|${c.fecha}|${c.numero_guia}`
+          : c.numero_factura
+          ? `F|${c.fecha}|${c.numero_factura}`
+          : `I|${c.id}`;
+        if (!groupsMap.has(key)) {
+          groupsMap.set(key, { key, items: [] });
+        }
+        groupsMap.get(key).items.push(c);
+      });
+
+      compBox.innerHTML = Array.from(groupsMap.values())
+        .map((grp) => {
+          const items = grp.items;
+          const first = items[0];
+          const sumL = items.reduce((acc, x) => acc + (Number(x.litros) || 0), 0);
+          const sumTot = items.reduce((acc, x) => acc + (Number(x.total) || 0), 0);
+          const allPaid = items.every((x) => x.estado_pago === 'PAGADO' || x.condicion_pago === 'CONTADO');
+          const fechaPago = (items.find((x) => x.fecha_pago) || {}).fecha_pago || '';
+          const guiaUrl = (items.find((x) => x.guia_url) || {}).guia_url || '';
+          const factUrl = (items.find((x) => x.factura_url) || {}).factura_url || '';
+          const docTitle = first.numero_guia
+            ? `Guía ${first.numero_guia}`
+            : first.numero_factura
+            ? `Factura ${first.numero_factura}`
+            : 'Compra s/n';
+
           const destBadge =
-            c.destino === 'DIRECTO'
+            first.destino === 'DIRECTO'
               ? '<span class="badge badge-info">🚛 Directo</span>'
               : '<span class="badge badge-ok">🛢️ Estanque</span>';
-          const factBtn = c.factura_url
-            ? `<a class="btn btn-sm btn-outline" href="${escapeHtml(c.factura_url)}" target="_blank" rel="noopener">📄 Fact ${escapeHtml(c.numero_factura || '')}</a>`
-            : `<button class="btn btn-sm btn-outline" onclick="openAttachFuelInvoiceModal('${escapeHtml(c.id)}')">📎 Adjuntar Factura</button>`;
-          const guiaLink = c.guia_url
-            ? `<a class="btn btn-sm btn-outline" href="${escapeHtml(c.guia_url)}" target="_blank" rel="noopener">🖼️ Ver Guía</a>`
+
+          const payBadge = allPaid
+            ? `<span class="badge badge-ok">✅ Pagado${fechaPago ? ' (' + escapeHtml(fechaPago) + ')' : ''}</span>`
+            : fechaPago
+            ? `<span class="badge badge-warn">⏳ Pagar: ${escapeHtml(fechaPago)}</span>`
+            : `<span class="badge badge-warn">⏳ Sin fecha pago</span>`;
+
+          const docBtn = factUrl
+            ? `<a class="btn btn-sm btn-outline" href="${escapeHtml(factUrl)}" target="_blank" rel="noopener">📄 Ver Factura</a>`
+            : guiaUrl
+            ? `<a class="btn btn-sm btn-outline" href="${escapeHtml(guiaUrl)}" target="_blank" rel="noopener">🖼️ Ver Guía</a>`
             : '';
 
-          const isPaid = c.estado_pago === 'PAGADO' || c.condicion_pago === 'CONTADO';
-          const payBadge = c.fecha_pago
-            ? isPaid
-              ? `<span class="badge badge-ok">✅ Pagado (${escapeHtml(c.fecha_pago)})</span>`
-              : `<span class="badge badge-warn">⏳ Pagar: ${escapeHtml(c.fecha_pago)}</span>`
-            : '';
-          const payBtn = c.fecha_pago && !isPaid
-            ? `<button class="btn btn-sm btn-outline" onclick="toggleFuelPaymentStatusUI('${escapeHtml(c.id)}', 'PAGADO')">✅ Marcar pagado</button>`
-            : '';
+          const idsJson = escapeHtml(JSON.stringify(items.map((x) => x.id)));
+          const payBtn = allPaid
+            ? `<button class="btn btn-sm btn-outline" onclick='toggleFuelPaymentStatusUI(${idsJson}, "PENDIENTE")'>↩️ Pendiente</button>`
+            : `<button class="btn btn-sm btn-outline" onclick='toggleFuelPaymentStatusUI(${idsJson}, "PAGADO")'>✅ Marcar ${items.length > 1 ? 'guía pagada' : 'pagado'}</button>`;
+
+          const linesHtml =
+            items.length > 1
+              ? `<div style="margin-top:8px; padding-top:8px; border-top:1px solid var(--border); display:flex; flex-direction:column; gap:5px;">
+                  ${items
+                    .map(
+                      (it) => `
+                    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:12.5px;">
+                      <span><b>${escapeHtml(it.camion || 'Estanque')}</b> · ${formatLiters(it.litros)} · ${formatCLP(it.total)}</span>
+                      <span style="display:flex; gap:4px;">
+                        <button class="btn btn-sm btn-outline" style="padding:3px 7px;" onclick="openEditFuelPurchaseModal('${escapeHtml(it.id)}')" title="Editar línea">✏️</button>
+                        <button class="btn btn-sm btn-outline" style="padding:3px 7px;" onclick="deleteFuelPurchaseUI('${escapeHtml(it.id)}')" title="Eliminar línea">🗑️</button>
+                      </span>
+                    </div>
+                  `
+                    )
+                    .join('')}
+                </div>`
+              : '';
 
           return `
             <div class="fuel-hist-row">
               <div class="fuel-hist-top">
                 <div>
-                  <b>${escapeHtml(c.camion || 'Estanque')}</b> · <b>${formatLiters(c.litros)}</b>
-                  <span class="small muted">(${escapeHtml(c.fecha)})</span>
+                  <b>${escapeHtml(docTitle)}</b>${items.length === 1 && first.camion ? ` · <b>${escapeHtml(first.camion)}</b>` : ''} · <b>${formatLiters(sumL)}</b>
+                  <span class="small muted">(${escapeHtml(first.fecha)})</span>
                 </div>
                 <div style="display:flex; gap:6px; flex-wrap:wrap;">
                   ${destBadge}
@@ -3033,15 +3086,15 @@ function renderFuelDashboard() {
                 </div>
               </div>
               <div class="small muted" style="margin-top:4px;">
-                Guía: <b>${escapeHtml(c.numero_guia || 'S/N')}</b> · ${escapeHtml(c.proveedor || 'Sin proveedor')}
-                ${c.total ? ` · ${formatCLP(c.total)} (${formatCLP(c.precio_unit)}/L)` : ''}
+                ${escapeHtml(first.proveedor || 'Sin proveedor')}
+                ${sumTot ? ` · <b>${formatCLP(sumTot)}</b> (${formatCLP(first.precio_unit)}/L)` : ''}
               </div>
+              ${linesHtml}
               <div class="fuel-hist-actions">
-                ${guiaLink}
-                ${factBtn}
-                <button class="btn btn-sm btn-outline" onclick="openEditFuelPurchaseModal('${escapeHtml(c.id)}')">✏️ Editar</button>
+                ${docBtn}
                 ${payBtn}
-                <button class="btn btn-sm btn-outline" onclick="deleteFuelPurchaseUI('${escapeHtml(c.id)}')">🗑️</button>
+                <button class="btn btn-sm btn-outline" onclick="openEditFuelPurchaseModal('${escapeHtml(first.id)}')">✏️ Editar</button>
+                ${items.length === 1 ? `<button class="btn btn-sm btn-outline" onclick="deleteFuelPurchaseUI('${escapeHtml(first.id)}')">🗑️</button>` : ''}
               </div>
             </div>
           `;
