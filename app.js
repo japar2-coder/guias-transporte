@@ -45,6 +45,7 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('inputGallery').addEventListener('change', (e) => handleFilesSelected(e.target.files, e.target));
   document.getElementById('fuelGuideCamera').addEventListener('change', (e) => handleFuelGuideSelected(e.target.files, e.target));
   document.getElementById('fuelGuideGallery').addEventListener('change', (e) => handleFuelGuideSelected(e.target.files, e.target));
+  document.getElementById('fuelGuidePdf').addEventListener('change', (e) => handleFuelGuideSelected(e.target.files, e.target));
 
   document.getElementById('invDateInput').value = todayIso();
   document.getElementById('repFecha').value = todayIso();
@@ -186,9 +187,11 @@ function openModule(mod) {
   const subEl = document.getElementById('headerSub');
   const navFact = document.getElementById('nav-facturacion');
   const navComb = document.getElementById('nav-combustible');
+  const navAj = document.getElementById('nav-ajustes');
 
   navFact.style.display = 'none';
   navComb.style.display = 'none';
+  if (navAj) navAj.style.display = 'none';
 
   if (mod === 'inicio') {
     backBtn.style.display = 'none';
@@ -213,32 +216,48 @@ function openModule(mod) {
   } else if (mod === 'ajustes') {
     backBtn.style.display = 'inline-flex';
     titleEl.textContent = 'Ajustes y Flota';
-    subEl.textContent = 'Google · Clientes · RUTs';
-    switchTab('ajustes');
+    subEl.textContent = 'Conexión · Clientes · RUTs';
+    if (navAj) navAj.style.display = 'flex';
+    switchTab('ajustes-conexion');
   }
 }
 
 function switchTab(tabName) {
-  // Sincronizar módulo si se llamó directamente a switchTab(...)
-  if (tabName === 'ajustes' && state.currentModule !== 'ajustes') {
+  // Compatibilidad con llamadas antiguas switchTab('ajustes')
+  if (tabName === 'ajustes') {
     openModule('ajustes');
     return;
   }
+  const navFact = document.getElementById('nav-facturacion');
+  const navComb = document.getElementById('nav-combustible');
+  const navAj = document.getElementById('nav-ajustes');
+
   if ((tabName === 'capturar' || tabName === 'facturar' || tabName === 'reparos') && state.currentModule !== 'facturacion') {
     state.currentModule = 'facturacion';
     document.getElementById('btnBackHome').style.display = 'inline-flex';
     document.getElementById('headerTitle').textContent = 'Registro y Facturación';
     document.getElementById('headerSub').textContent = 'Guías · SII · Reparos';
-    document.getElementById('nav-facturacion').style.display = 'flex';
-    document.getElementById('nav-combustible').style.display = 'none';
+    navFact.style.display = 'flex';
+    navComb.style.display = 'none';
+    if (navAj) navAj.style.display = 'none';
   }
   if (tabName.startsWith('comb-') && state.currentModule !== 'combustible') {
     state.currentModule = 'combustible';
     document.getElementById('btnBackHome').style.display = 'inline-flex';
     document.getElementById('headerTitle').textContent = 'Combustible';
     document.getElementById('headerSub').textContent = 'Estanque 7.000 L · Flota';
-    document.getElementById('nav-facturacion').style.display = 'none';
-    document.getElementById('nav-combustible').style.display = 'flex';
+    navFact.style.display = 'none';
+    navComb.style.display = 'flex';
+    if (navAj) navAj.style.display = 'none';
+  }
+  if (tabName.startsWith('ajustes-') && state.currentModule !== 'ajustes') {
+    state.currentModule = 'ajustes';
+    document.getElementById('btnBackHome').style.display = 'inline-flex';
+    document.getElementById('headerTitle').textContent = 'Ajustes y Flota';
+    document.getElementById('headerSub').textContent = 'Conexión · Clientes · RUTs';
+    navFact.style.display = 'none';
+    navComb.style.display = 'none';
+    if (navAj) navAj.style.display = 'flex';
   }
 
   document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
@@ -2173,14 +2192,60 @@ function populateFuelTruckSelects() {
 
 /* ---------- 1. COMPRAS (GUÍA IA + MANUAL) ---------- */
 
+function _addDaysIso(isoDate, days) {
+  const m = String(isoDate || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const dt = m
+    ? new Date(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10), 12, 0, 0)
+    : new Date();
+  dt.setDate(dt.getDate() + (days || 0));
+  const y = dt.getFullYear();
+  const mo = String(dt.getMonth() + 1).padStart(2, '0');
+  const da = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${mo}-${da}`;
+}
+
+function updateFuelPaymentDateAuto() {
+  const fechaEl = document.getElementById('fuelDate');
+  const condEl = document.getElementById('fuelCondicionPago');
+  const payEl = document.getElementById('fuelFechaPago');
+  if (!fechaEl || !condEl || !payEl) return;
+  const baseDate = fechaEl.value || todayIso();
+  const cond = condEl.value;
+  if (cond === 'CREDITO_15') {
+    payEl.value = _addDaysIso(baseDate, 15);
+  } else if (cond === 'CONTADO') {
+    payEl.value = baseDate;
+  } else if (!payEl.value) {
+    payEl.value = baseDate;
+  }
+}
+
+function detectFuelPaymentConditionFromVendor() {
+  const prov = String(document.getElementById('fuelProveedor')?.value || '').toUpperCase();
+  const condEl = document.getElementById('fuelCondicionPago');
+  if (!condEl || !prov) return;
+  if (/\b(COPEC|SHELL|PETROBRAS|ARAMCO|ENEX|TERPEL|ESMAX)\b/.test(prov)) {
+    condEl.value = 'CONTADO';
+    updateFuelPaymentDateAuto();
+  } else if (/\b(SAN ANDRES|ALEX GONZALEZ)\b/.test(prov)) {
+    condEl.value = 'CREDITO_15';
+    updateFuelPaymentDateAuto();
+  }
+}
+
 function resetFuelPurchaseForm() {
   clearFuelGuidePhoto();
   const d = document.getElementById('fuelDate');
   if (d) d.value = todayIso();
   const g = document.getElementById('fuelGuiaNum');
   if (g) g.value = '';
+  const fn = document.getElementById('fuelFactNum');
+  if (fn) fn.value = '';
   const p = document.getElementById('fuelProveedor');
   if (p) p.value = '';
+  const cp = document.getElementById('fuelCondicionPago');
+  if (cp) cp.value = 'CREDITO_15';
+  updateFuelPaymentDateAuto();
   const pr = document.getElementById('fuelPrecioUnit');
   if (pr) pr.value = '';
   const n = document.getElementById('fuelNota');
@@ -2203,20 +2268,40 @@ function resetFuelPurchaseForm() {
 async function handleFuelGuideSelected(fileList, inputEl) {
   const file = fileList && fileList[0];
   if (!file) return;
+  const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
   try {
-    showLoader('Preparando foto de la guía...');
-    const comp = await compressImage(file, 1800, 0.84);
-    state.fuel.guidePhoto = {
-      name: file.name || 'guia_petroleo.jpg',
-      base64: comp.base64,
-      dataUrl: comp.dataUrl,
-      mimeType: 'image/jpeg'
-    };
-    document.getElementById('fuelGuideThumb').src = comp.dataUrl;
-    document.getElementById('fuelGuideFileName').textContent = `${state.fuel.guidePhoto.name} (${comp.sizeKb} KB)`;
+    showLoader(isPdf ? 'Cargando factura PDF...' : 'Preparando foto de la guía...');
+    const thumbEl = document.getElementById('fuelGuideThumb');
+    const pdfBadge = document.getElementById('fuelGuidePdfBadge');
+
+    if (isPdf) {
+      const base64 = await readFileAsBase64(file);
+      const sizeKb = Math.round((base64.length * 3) / 4 / 1024);
+      state.fuel.guidePhoto = {
+        name: file.name || 'factura_combustible.pdf',
+        base64,
+        dataUrl: '',
+        mimeType: 'application/pdf'
+      };
+      thumbEl.style.display = 'none';
+      pdfBadge.style.display = 'flex';
+      document.getElementById('fuelGuideFileName').textContent = `${state.fuel.guidePhoto.name} (${sizeKb} KB · PDF)`;
+    } else {
+      const comp = await compressImage(file, 1800, 0.84);
+      state.fuel.guidePhoto = {
+        name: file.name || 'guia_petroleo.jpg',
+        base64: comp.base64,
+        dataUrl: comp.dataUrl,
+        mimeType: 'image/jpeg'
+      };
+      thumbEl.src = comp.dataUrl;
+      thumbEl.style.display = 'block';
+      pdfBadge.style.display = 'none';
+      document.getElementById('fuelGuideFileName').textContent = `${state.fuel.guidePhoto.name} (${comp.sizeKb} KB)`;
+    }
     document.getElementById('fuelGuidePreviewBox').style.display = 'block';
   } catch (err) {
-    showToast(err.message || 'No se pudo cargar la foto.', 'err');
+    showToast(err.message || 'No se pudo cargar el archivo.', 'err');
   } finally {
     hideLoader();
     if (inputEl) inputEl.value = '';
@@ -2231,16 +2316,22 @@ function clearFuelGuidePhoto() {
 
 async function analyzeFuelGuidePhoto() {
   if (!state.fuel.guidePhoto) {
-    showToast('Primero selecciona o toma la foto de la guía.', 'err');
+    showToast('Primero selecciona una foto de guía o una factura PDF.', 'err');
     return;
   }
-  showLoader('Leyendo guía de petróleo con Gemini IA...');
+  const isPdf = state.fuel.guidePhoto.mimeType === 'application/pdf';
+  showLoader(isPdf ? 'Leyendo factura PDF con Gemini IA...' : 'Leyendo guía de petróleo con Gemini IA...');
   try {
     const res = await apiCall('extract_fuel_guide', { photo: state.fuel.guidePhoto });
     const g = res.guia || {};
     if (g.fecha) document.getElementById('fuelDate').value = g.fecha;
     if (g.numero_guia) document.getElementById('fuelGuiaNum').value = g.numero_guia;
-    if (g.proveedor) document.getElementById('fuelProveedor').value = g.proveedor;
+    if (g.numero_factura) document.getElementById('fuelFactNum').value = g.numero_factura;
+    if (g.proveedor) {
+      document.getElementById('fuelProveedor').value = g.proveedor;
+      detectFuelPaymentConditionFromVendor();
+    }
+    updateFuelPaymentDateAuto();
     if (g.precio_unitario) document.getElementById('fuelPrecioUnit').value = g.precio_unitario;
     if (g.observacion) document.getElementById('fuelNota').value = g.observacion;
 
@@ -2250,12 +2341,13 @@ async function analyzeFuelGuidePhoto() {
         rut: it.rut || '',
         empresa: it.empresa || '',
         litros: it.litros || '',
-        destino: it.destino || 'ESTANQUE',
+        destino: it.destino || (g.tipo_documento === 'factura' ? 'DIRECTO' : 'ESTANQUE'),
         rut_corregido: Boolean(it.rut_corregido)
       }));
     }
     renderFuelPurchaseItems();
-    showToast(`Guía leída: ${state.fuel.purchaseItems.length} línea(s) detectada(s). Revisa y guarda.`, 'ok');
+    const docLabel = g.tipo_documento === 'factura' ? 'Factura PDF leída' : 'Guía leída';
+    showToast(`${docLabel}: ${state.fuel.purchaseItems.length} línea(s) detectada(s). Revisa y guarda.`, 'ok');
   } catch (err) {
     showToast(err.message, 'err');
   } finally {
@@ -2362,7 +2454,11 @@ function recalcFuelPurchaseTotals() {
 async function submitFuelPurchase() {
   const fecha = document.getElementById('fuelDate').value || todayIso();
   const numero_guia = document.getElementById('fuelGuiaNum').value.trim();
+  const numero_factura = document.getElementById('fuelFactNum').value.trim();
   const proveedor = document.getElementById('fuelProveedor').value.trim();
+  const condicion_pago = document.getElementById('fuelCondicionPago').value || 'CREDITO_15';
+  const fecha_pago = document.getElementById('fuelFechaPago').value || (condicion_pago === 'CREDITO_15' ? _addDaysIso(fecha, 15) : fecha);
+  const estado_pago = condicion_pago === 'CONTADO' ? 'PAGADO' : 'PENDIENTE';
   const precio_unitario = Number(document.getElementById('fuelPrecioUnit').value) || 0;
   const nota = document.getElementById('fuelNota').value.trim();
 
@@ -2388,7 +2484,11 @@ async function submitFuelPurchase() {
     const res = await apiCall('save_fuel_purchase', {
       fecha,
       numero_guia,
+      numero_factura,
       proveedor,
+      condicion_pago,
+      fecha_pago,
+      estado_pago,
       precio_unitario,
       nota,
       items: validItems,
@@ -2416,6 +2516,19 @@ async function deleteFuelPurchaseUI(purchaseId) {
   try {
     await apiCall('delete_fuel_purchase', { purchase_id: purchaseId });
     showToast('Compra eliminada.', 'ok');
+    await loadFuelDashboard(true);
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+async function toggleFuelPaymentStatusUI(purchaseId, targetStatus) {
+  showLoader('Actualizando estado de pago...');
+  try {
+    await apiCall('update_fuel_payment_status', { purchase_id: purchaseId, estado_pago: targetStatus });
+    showToast(targetStatus === 'PAGADO' ? '✅ Marcado como pagado.' : '⏳ Marcado como pendiente.', 'ok');
     await loadFuelDashboard(true);
   } catch (err) {
     showToast(err.message, 'err');
@@ -2806,6 +2919,16 @@ function renderFuelDashboard() {
             ? `<a class="btn btn-sm btn-outline" href="${escapeHtml(c.guia_url)}" target="_blank" rel="noopener">🖼️ Ver Guía</a>`
             : '';
 
+          const isPaid = c.estado_pago === 'PAGADO' || c.condicion_pago === 'CONTADO';
+          const payBadge = c.fecha_pago
+            ? isPaid
+              ? `<span class="badge badge-ok">✅ Pagado (${escapeHtml(c.fecha_pago)})</span>`
+              : `<span class="badge badge-warn">⏳ Pagar: ${escapeHtml(c.fecha_pago)}</span>`
+            : '';
+          const payBtn = c.fecha_pago && !isPaid
+            ? `<button class="btn btn-sm btn-outline" onclick="toggleFuelPaymentStatusUI('${escapeHtml(c.id)}', 'PAGADO')">✅ Marcar pagado</button>`
+            : '';
+
           return `
             <div class="fuel-hist-row">
               <div class="fuel-hist-top">
@@ -2813,7 +2936,10 @@ function renderFuelDashboard() {
                   <b>${escapeHtml(c.camion || 'Estanque')}</b> · <b>${formatLiters(c.litros)}</b>
                   <span class="small muted">(${escapeHtml(c.fecha)})</span>
                 </div>
-                ${destBadge}
+                <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                  ${destBadge}
+                  ${payBadge}
+                </div>
               </div>
               <div class="small muted" style="margin-top:4px;">
                 Guía: <b>${escapeHtml(c.numero_guia || 'S/N')}</b> · ${escapeHtml(c.proveedor || 'Sin proveedor')}
@@ -2822,6 +2948,7 @@ function renderFuelDashboard() {
               <div class="fuel-hist-actions">
                 ${guiaLink}
                 ${factBtn}
+                ${payBtn}
                 <button class="btn btn-sm btn-outline" onclick="deleteFuelPurchaseUI('${escapeHtml(c.id)}')">🗑️</button>
               </div>
             </div>

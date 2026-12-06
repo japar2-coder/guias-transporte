@@ -550,12 +550,17 @@ textarea {
   background: rgba(15, 23, 42, 0.97);
   backdrop-filter: blur(12px);
   border-top: 1px solid var(--border);
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  display: flex;
+  align-items: stretch;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 12px;
   z-index: 50;
 }
 
 .nav-btn {
+  flex: 1 1 0;
+  max-width: 190px;
   background: transparent;
   border: none;
   color: var(--muted);
@@ -873,10 +878,33 @@ textarea {
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
 }
 
-.hero-visual svg {
+.hero-visual {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 8.2;
+  max-height: 290px;
+  overflow: hidden;
+  background: #0b1730;
+}
+
+.hero-visual img {
   display: block;
   width: 100%;
-  height: auto;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 55%;
+}
+
+.hero-overlay {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    to top,
+    rgba(11, 23, 48, 0.92) 0%,
+    rgba(11, 23, 48, 0.25) 38%,
+    rgba(11, 23, 48, 0.05) 100%
+  );
+  pointer-events: none;
 }
 
 .hero-content {
@@ -1000,6 +1028,31 @@ textarea {
   border-radius: 8px;
   border: 1px solid var(--border);
   cursor: pointer;
+}
+
+.capture-grid-3 {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.fuel-pdf-badge {
+  width: 68px;
+  height: 68px;
+  border-radius: 8px;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  background: rgba(56, 189, 248, 0.14);
+  color: var(--primary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.fuel-pdf-badge span {
+  font-size: 11px;
+  letter-spacing: 0.06em;
 }
 
 .fuel-item-card {

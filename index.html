@@ -36,100 +36,11 @@
     <section id="tab-inicio" class="tab-panel active">
       <div class="hero-card">
         <div class="hero-visual">
-          <svg viewBox="0 0 640 210" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Flota de camiones portacontenedores">
-            <defs>
-              <linearGradient id="skyGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#0b1730"/>
-                <stop offset="55%" stop-color="#132a4f"/>
-                <stop offset="100%" stop-color="#0f172a"/>
-              </linearGradient>
-              <linearGradient id="glowSky" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.28"/>
-                <stop offset="50%" stop-color="#0ea5e9" stop-opacity="0.12"/>
-                <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.22"/>
-              </linearGradient>
-              <linearGradient id="contBlue" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="#0284c7"/>
-                <stop offset="100%" stop-color="#0369a1"/>
-              </linearGradient>
-              <linearGradient id="contAmber" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="#ea580c"/>
-                <stop offset="100%" stop-color="#c2410c"/>
-              </linearGradient>
-              <linearGradient id="cabGrad" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#e2e8f0"/>
-                <stop offset="100%" stop-color="#94a3b8"/>
-              </linearGradient>
-            </defs>
-            <rect width="640" height="210" fill="url(#skyGrad)"/>
-            <ellipse cx="470" cy="70" rx="220" ry="90" fill="url(#glowSky)"/>
-
-            <!-- Grúas portuarias en silueta (San Antonio) -->
-            <g stroke="#1e3a5f" stroke-width="3" fill="none" opacity="0.85">
-              <path d="M55 155 L75 68 L95 155 M62 115 L88 115 M35 76 L138 64"/>
-              <path d="M160 155 L178 78 L196 155 M167 120 L190 120 M142 84 L235 74"/>
-              <path d="M520 155 L538 72 L556 155 M526 116 L550 116 M485 78 L585 68"/>
-            </g>
-
-            <!-- Línea de ruta / pavimento -->
-            <rect x="0" y="155" width="640" height="55" fill="#09111f"/>
-            <line x1="0" y1="155" x2="640" y2="155" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="1.5"/>
-            <g stroke="#334155" stroke-width="2" stroke-dasharray="18 14">
-              <line x1="0" y1="182" x2="640" y2="182"/>
-            </g>
-
-            <!-- Camión 2 (fondo izquierda, contenedor naranjo) -->
-            <g transform="translate(36, 98) scale(0.84)">
-              <rect x="0" y="6" width="166" height="44" rx="4" fill="url(#contAmber)" stroke="#fb923c" stroke-opacity="0.45"/>
-              <g stroke="#7c2d12" stroke-width="1.5" opacity="0.55">
-                <line x1="22" y1="8" x2="22" y2="48"/><line x1="44" y1="8" x2="44" y2="48"/><line x1="66" y1="8" x2="66" y2="48"/>
-                <line x1="88" y1="8" x2="88" y2="48"/><line x1="110" y1="8" x2="110" y2="48"/><line x1="132" y1="8" x2="132" y2="48"/><line x1="154" y1="8" x2="154" y2="48"/>
-              </g>
-              <rect x="-4" y="50" width="182" height="7" rx="2" fill="#334155"/>
-              <path d="M174 18 L210 18 L224 34 L224 57 L174 57 Z" fill="url(#cabGrad)"/>
-              <path d="M192 22 L208 22 L219 35 L192 35 Z" fill="#0f172a"/>
-              <rect x="220" y="46" width="5" height="6" rx="1" fill="#fde047"/>
-              <circle cx="24" cy="60" r="10" fill="#0f172a" stroke="#64748b" stroke-width="3"/>
-              <circle cx="48" cy="60" r="10" fill="#0f172a" stroke="#64748b" stroke-width="3"/>
-              <circle cx="152" cy="60" r="10" fill="#0f172a" stroke="#64748b" stroke-width="3"/>
-              <circle cx="204" cy="60" r="10" fill="#0f172a" stroke="#64748b" stroke-width="3"/>
-            </g>
-
-            <!-- Camión 1 (principal derecha, contenedor azul portuario) -->
-            <g transform="translate(278, 86)">
-              <!-- Haz de luz delantero -->
-              <polygon points="274,57 345,42 345,76" fill="#38bdf8" opacity="0.16"/>
-              <!-- Contenedor -->
-              <rect x="0" y="4" width="206" height="54" rx="5" fill="url(#contBlue)" stroke="#38bdf8" stroke-opacity="0.55"/>
-              <g stroke="#0c4a6e" stroke-width="2" opacity="0.6">
-                <line x1="24" y1="7" x2="24" y2="55"/><line x1="48" y1="7" x2="48" y2="55"/><line x1="72" y1="7" x2="72" y2="55"/>
-                <line x1="96" y1="7" x2="96" y2="55"/><line x1="120" y1="7" x2="120" y2="55"/><line x1="144" y1="7" x2="144" y2="55"/>
-                <line x1="168" y1="7" x2="168" y2="55"/><line x1="192" y1="7" x2="192" y2="55"/>
-              </g>
-              <text x="16" y="37" fill="#e0f2fe" font-family="Inter, sans-serif" font-size="12" font-weight="800" letter-spacing="2" opacity="0.9">PARDO AMPUERO</text>
-              <!-- Chasis -->
-              <rect x="-5" y="58" width="222" height="9" rx="2" fill="#475569"/>
-              <!-- Cabina -->
-              <path d="M214 18 L256 18 L274 39 L274 67 L214 67 Z" fill="url(#cabGrad)"/>
-              <path d="M234 23 L253 23 L267 39 L234 39 Z" fill="#0f172a"/>
-              <rect x="218" y="44" width="38" height="4" rx="2" fill="#38bdf8"/>
-              <rect x="269" y="53" width="6" height="7" rx="1.5" fill="#fef08a"/>
-              <!-- Ruedas -->
-              <circle cx="28" cy="70" r="12" fill="#0f172a" stroke="#94a3b8" stroke-width="3.5"/>
-              <circle cx="28" cy="70" r="4" fill="#38bdf8"/>
-              <circle cx="58" cy="70" r="12" fill="#0f172a" stroke="#94a3b8" stroke-width="3.5"/>
-              <circle cx="58" cy="70" r="4" fill="#38bdf8"/>
-              <circle cx="186" cy="70" r="12" fill="#0f172a" stroke="#94a3b8" stroke-width="3.5"/>
-              <circle cx="186" cy="70" r="4" fill="#38bdf8"/>
-              <circle cx="248" cy="70" r="12" fill="#0f172a" stroke="#94a3b8" stroke-width="3.5"/>
-              <circle cx="248" cy="70" r="4" fill="#38bdf8"/>
-            </g>
-          </svg>
+          <img src="./hero-trucks.jpg" alt="Flota de camiones" />
+          <div class="hero-overlay"></div>
         </div>
         <div class="hero-content">
-          <div class="hero-eyebrow">SAN ANTONIO ↔ SANTIAGO</div>
           <h1 class="hero-title">Centro de Operaciones</h1>
-          <p class="hero-sub">Sociedad de Transportes Pardo Ampuero y Cía. Ltda.</p>
         </div>
       </div>
 
@@ -331,8 +242,8 @@
       </div>
     </section>
 
-    <!-- ==================== TAB 4: AJUSTES ==================== -->
-    <section id="tab-ajustes" class="tab-panel">
+    <!-- ==================== TAB 4: AJUSTES (3 SUB-PESTAÑAS) ==================== -->
+    <section id="tab-ajustes-conexion" class="tab-panel">
       <div class="card">
         <div class="card-title"><span>Conexión con Google Drive / Apps Script</span></div>
         <p class="muted" style="margin:0 0 10px;">
@@ -353,7 +264,9 @@
         </div>
         <div id="connDetails" class="small muted" style="margin-top:10px;"></div>
       </div>
+    </section>
 
+    <section id="tab-ajustes-clientes" class="tab-panel">
       <div class="card">
         <div class="card-title">
           <span>Directorio de Clientes (Carpetas y Correos)</span>
@@ -365,7 +278,9 @@
         <div id="clientConfigList"></div>
         <button class="btn btn-success btn-block" onclick="saveClientConfigs()">💾 Guardar Directorio en Google Sheets</button>
       </div>
+    </section>
 
+    <section id="tab-ajustes-flota" class="tab-panel">
       <div class="card">
         <div class="card-title">
           <span>Flota Propia y Empresas (RUTs)</span>
@@ -383,17 +298,18 @@
     <section id="tab-comb-compras" class="tab-panel">
       <div class="card">
         <div class="card-title">
-          <span>1. Registrar Compra de Petróleo (Guía)</span>
+          <span>1. Registrar Compra de Petróleo (Guía o Factura PDF)</span>
           <span class="badge badge-info">IA + Manual</span>
         </div>
         <p class="muted" style="margin:0 0 10px;">
-          Saca foto a la guía del repartidor para que Gemini lea los litros, el precio final y los RUTs automáticamente, o ingresa los datos a mano.
+          Saca foto a la <b>guía</b> del repartidor o sube una <b>factura PDF</b> directa: Gemini lee fecha, litros, precio final y RUTs automáticamente, o ingresa los datos a mano.
         </p>
 
         <input id="fuelGuideCamera" type="file" accept="image/*" capture="environment" style="display:none" />
         <input id="fuelGuideGallery" type="file" accept="image/*" style="display:none" />
+        <input id="fuelGuidePdf" type="file" accept="application/pdf" style="display:none" />
 
-        <div class="capture-grid">
+        <div class="capture-grid capture-grid-3">
           <button class="btn btn-primary capture-btn" onclick="document.getElementById('fuelGuideCamera').click()">
             <span class="icon">📷</span>
             <span>Foto Guía</span>
@@ -402,11 +318,16 @@
             <span class="icon">🖼️</span>
             <span>Galería</span>
           </button>
+          <button class="btn btn-outline capture-btn" onclick="document.getElementById('fuelGuidePdf').click()">
+            <span class="icon">📄</span>
+            <span>Factura PDF</span>
+          </button>
         </div>
 
         <div id="fuelGuidePreviewBox" style="display:none; margin-top:12px;">
           <div class="fuel-photo-bar">
-            <img id="fuelGuideThumb" src="" alt="Guía petróleo" onclick="openLightbox(this.src, 'Guía de Combustible')" />
+            <img id="fuelGuideThumb" src="" alt="Guía petróleo" onclick="openLightbox(this.src, 'Documento Combustible')" />
+            <div id="fuelGuidePdfBadge" class="fuel-pdf-badge" style="display:none;">📄<span>PDF</span></div>
             <div style="flex:1; min-width:0;">
               <div id="fuelGuideFileName" class="small" style="font-weight:700; word-break:break-all;"></div>
               <div class="btn-row" style="margin-top:8px;">
@@ -422,17 +343,33 @@
         <div class="form-grid">
           <div class="field">
             <label>Fecha Compra *</label>
-            <input id="fuelDate" type="date" />
+            <input id="fuelDate" type="date" onchange="updateFuelPaymentDateAuto()" />
           </div>
           <div class="field">
             <label>N° Guía</label>
             <input id="fuelGuiaNum" type="text" placeholder="Ej. 005508" />
           </div>
           <div class="field">
-            <label>Proveedor</label>
-            <input id="fuelProveedor" type="text" placeholder="Ej. San Andrés Combustibles" />
+            <label>N° Factura (si es factura directa)</label>
+            <input id="fuelFactNum" type="text" inputmode="numeric" placeholder="Ej. 10249" />
           </div>
           <div class="field">
+            <label>Proveedor</label>
+            <input id="fuelProveedor" type="text" placeholder="Ej. San Andrés Combustibles" oninput="detectFuelPaymentConditionFromVendor()" />
+          </div>
+          <div class="field">
+            <label>Forma de Pago</label>
+            <select id="fuelCondicionPago" onchange="updateFuelPaymentDateAuto()">
+              <option value="CREDITO_15">Cheque / Crédito 15 días</option>
+              <option value="CONTADO">Contado (pagado al momento)</option>
+              <option value="OTRO">Otra fecha de pago</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Fecha de Pago *</label>
+            <input id="fuelFechaPago" type="date" />
+          </div>
+          <div class="field full">
             <label>Precio Unitario Final ($/L)</label>
             <input id="fuelPrecioUnit" type="number" inputmode="numeric" placeholder="Ej. 1418" oninput="recalcFuelPurchaseTotals()" />
           </div>
@@ -617,6 +554,22 @@
     <button class="nav-btn" data-tab="comb-rendimiento" onclick="switchTab('comb-rendimiento')">
       <span class="ico">📊</span>
       <span>Rendimiento</span>
+    </button>
+  </nav>
+
+  <!-- Bottom Navigation: Módulo Ajustes -->
+  <nav id="nav-ajustes" class="bottom-nav" style="display:none;">
+    <button class="nav-btn active" data-tab="ajustes-conexion" onclick="switchTab('ajustes-conexion')">
+      <span class="ico">🔗</span>
+      <span>Conexión</span>
+    </button>
+    <button class="nav-btn" data-tab="ajustes-clientes" onclick="switchTab('ajustes-clientes')">
+      <span class="ico">👥</span>
+      <span>Clientes</span>
+    </button>
+    <button class="nav-btn" data-tab="ajustes-flota" onclick="switchTab('ajustes-flota')">
+      <span class="ico">🚛</span>
+      <span>Flota/RUTs</span>
     </button>
   </nav>
 

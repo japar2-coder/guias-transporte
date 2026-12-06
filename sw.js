@@ -1,11 +1,12 @@
-const CACHE_NAME = 'guias-stp-v11';
+const CACHE_NAME = 'guias-stp-v14';
 const ASSETS = [
   './',
   './index.html',
   './styles.css',
   './app.js',
   './manifest.json',
-  './icon.svg'
+  './icon.svg',
+  './hero-trucks.jpg'
 ];
 
 self.addEventListener('install', (event) => {
