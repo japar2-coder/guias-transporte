@@ -2259,6 +2259,124 @@ function showMoreInvoiced() {
   renderInvoicedHistory();
 }
 
+function setInvPaidFilter(val) {
+  const sel = document.getElementById('invPaidFilter');
+  if (sel) {
+    sel.value = val;
+    onInvFilterChange();
+  }
+}
+
+function _formatDateCl(isoStr) {
+  const m = String(isoStr || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : (isoStr || '-');
+}
+
+function _buildReminderText(grp) {
+  const totalIva = grp.total_iva || Math.round((Number(grp.total_neto) || 0) * 1.19);
+  const fVenc = _formatDateCl(grp.fecha_vencimiento);
+  return [
+    `Estimados,`,
+    `Junto con saludar, les recordamos el pago de la Factura N° ${grp.numero_factura} por un monto total de ${formatCLP(totalIva)}, con fecha de vencimiento ${fVenc}.`,
+    ``,
+    `Datos de transferencia:`,
+    `Rut: 76.346.702-3`,
+    `Sociedad de transportes pardo ampuero y cia ltda.`,
+    `Banco de Chile - Cuenta Corriente N° 01920422700`,
+    ``,
+    `En caso de haber realizado el pago recientemente, favor omitir este mensaje.`,
+    `ATTE: SOCIEDAD DE TRANSPORTES PARDO AMPUERO`
+  ].join('\n');
+}
+
+async function copyInvoiceReminderWhatsapp(factNum, cliente, btnEl) {
+  const grp = state.invoicedGroups.find(
+    (g) => String(g.numero_factura) === String(factNum) && String(g.cliente) === String(cliente)
+  );
+  if (!grp) return;
+  const txt = _buildReminderText(grp);
+  try {
+    await navigator.clipboard.writeText(txt);
+    if (btnEl) {
+      btnEl.classList.add('btn-copied');
+      btnEl.textContent = '✅ Copiado';
+    }
+    showToast('Recordatorio copiado. Pégalo en WhatsApp.', 'ok');
+  } catch {
+    showToast('No se pudo copiar automáticamente.', 'err');
+  }
+}
+
+async function createInvoiceReminderDraft(factNum, cliente) {
+  const grp = state.invoicedGroups.find(
+    (g) => String(g.numero_factura) === String(factNum) && String(g.cliente) === String(cliente)
+  );
+  if (!grp) return;
+  showLoader(`Creando borrador de recordatorio en Gmail (Fact ${factNum})...`);
+  try {
+    const res = await apiCall('create_reminder_draft', {
+      numero_factura: grp.numero_factura,
+      cliente: grp.cliente,
+      total_iva: grp.total_iva || Math.round((Number(grp.total_neto) || 0) * 1.19),
+      fecha_vencimiento: grp.fecha_vencimiento || ''
+    });
+    showToast(res.warning || `✉️ Borrador de recordatorio creado en Gmail (${res.to || 'sin destinatario'}).`, 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+async function toggleInvoicePaid(factNum, cliente, markPaid) {
+  const grp = state.invoicedGroups.find(
+    (g) => String(g.numero_factura) === String(factNum) && String(g.cliente) === String(cliente)
+  );
+  if (!grp || !grp.viajes || !grp.viajes.length) return;
+
+  let nota = grp.nota_cobranza || '';
+  if (markPaid) {
+    const inputNota = prompt(
+      `¿Marcar Factura N° ${factNum} de ${cliente} (${formatCLP(grp.total_iva || Math.round(grp.total_neto * 1.19))}) como PAGADA (SI en Col K)?\n\nNota opcional (ej. Transferencia, Factoring Mama) o deja vacío:`,
+      nota
+    );
+    if (inputNota === null) return;
+    nota = inputNota.trim();
+  } else {
+    if (!confirm(`¿Volver Factura N° ${factNum} de ${cliente} a IMPAGA (NO en Col K)?`)) return;
+    nota = '';
+  }
+
+  showLoader(markPaid ? 'Marcando factura como pagada...' : 'Volviendo factura a impaga...');
+  try {
+    const res = await apiCall('set_invoice_paid_status', {
+      row_numbers: grp.viajes.map((v) => v.row_num),
+      numero_factura: grp.numero_factura,
+      cliente: grp.cliente,
+      pagado: markPaid,
+      nota
+    });
+    grp.pagada = markPaid;
+    grp.pagada_parcial = false;
+    grp.fecha_pago = res.fecha_pago || '';
+    grp.nota_cobranza = res.nota_cobranza || '';
+    grp.viajes.forEach((v) => {
+      v.flete_pagado = markPaid;
+    });
+    renderInvoicedHistory();
+    showToast(
+      markPaid
+        ? `✅ Factura ${factNum} marcada como PAGADA (SI en Col K).`
+        : `↩️ Factura ${factNum} marcada como IMPAGA (NO en Col K).`,
+      'ok'
+    );
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
 function renderInvoicedHistory() {
   const container = document.getElementById('invoicedListContainer');
   const q = (document.getElementById('searchInvoiceInput').value || '').trim().toLowerCase();
@@ -2280,20 +2398,74 @@ function renderInvoicedHistory() {
         .join('');
   }
 
+  // Renderizar barra resumen de Cobranzas (solo sobre impagas)
+  const sumBar = document.getElementById('cobranzaSummaryBar');
+  if (sumBar) {
+    let vencCnt = 0, vencSum = 0;
+    let proxCnt = 0, proxSum = 0;
+    let okCnt = 0, okSum = 0;
+    state.invoicedGroups.forEach((g) => {
+      if (g.pagada) return;
+      const tot = g.total_iva || Math.round((Number(g.total_neto) || 0) * 1.19);
+      const d = g.dias_para_vencer;
+      if (d !== null && d !== undefined && d < 0) {
+        vencCnt++; vencSum += tot;
+      } else if (d !== null && d !== undefined && d <= 7) {
+        proxCnt++; proxSum += tot;
+      } else {
+        okCnt++; okSum += tot;
+      }
+    });
+    sumBar.innerHTML = `
+      <button type="button" class="cob-kpi red" onclick="setInvPaidFilter('URGENT')">
+        <div class="cob-kpi-lbl">🔴 Vencidas (${vencCnt})</div>
+        <div class="cob-kpi-val">${formatCLP(vencSum)}</div>
+        <div class="cob-kpi-sub">Total c/IVA</div>
+      </button>
+      <button type="button" class="cob-kpi yellow" onclick="setInvPaidFilter('URGENT')">
+        <div class="cob-kpi-lbl">🟡 Por vencer ≤7d (${proxCnt})</div>
+        <div class="cob-kpi-val">${formatCLP(proxSum)}</div>
+        <div class="cob-kpi-sub">Total c/IVA</div>
+      </button>
+      <button type="button" class="cob-kpi green" onclick="setInvPaidFilter('UNPAID')">
+        <div class="cob-kpi-lbl">🟢 Al día impagas (${okCnt})</div>
+        <div class="cob-kpi-val">${formatCLP(okSum)}</div>
+        <div class="cob-kpi-sub">Total c/IVA</div>
+      </button>
+    `;
+  }
+
+  const paidFilter = document.getElementById('invPaidFilter')?.value || 'ALL';
   const filtered = state.invoicedGroups.filter((g) => {
     const ym = String(g.fecha_factura || '').slice(0, 7);
     if (state.invFilterMonth && state.invFilterMonth !== 'ALL' && ym !== state.invFilterMonth) return false;
+    if (paidFilter === 'URGENT') {
+      if (g.pagada) return false;
+      if (g.dias_para_vencer === null || g.dias_para_vencer === undefined || g.dias_para_vencer > 7) return false;
+    }
+    if (paidFilter === 'UNPAID' && g.pagada) return false;
+    if (paidFilter === 'PAID' && !g.pagada) return false;
     if (!q) return true;
     const hay = [
       g.numero_factura,
       g.cliente,
       g.fecha_factura,
+      g.nota_cobranza || '',
       ...(g.viajes || []).map((v) => `${v.numero_guia} ${v.contenedor}`)
     ]
       .join(' ')
       .toLowerCase();
     return hay.includes(q);
   });
+
+  // Al ver impagas o urgentes, ordenar por vencimiento más urgente primero
+  if (paidFilter === 'URGENT' || paidFilter === 'UNPAID') {
+    filtered.sort((a, b) => {
+      const da = a.dias_para_vencer !== null && a.dias_para_vencer !== undefined ? a.dias_para_vencer : 9999;
+      const db = b.dias_para_vencer !== null && b.dias_para_vencer !== undefined ? b.dias_para_vencer : 9999;
+      return da - db;
+    });
+  }
 
   if (!filtered.length) {
     container.innerHTML = '<p class="muted">No se encontraron facturas emitidas con ese filtro.</p>';
@@ -2309,6 +2481,37 @@ function renderInvoicedHistory() {
         const key = `${g.numero_factura}|${g.cliente}`;
         const keyEsc = escapeHtml(key).replace(/'/g, '&#39;');
         const isOpen = state.invExpanded.has(key);
+        const totalIva = g.total_iva || Math.round((Number(g.total_neto) || 0) * 1.19);
+        const d = g.dias_para_vencer;
+
+        let statusBadge = '';
+        if (g.pagada) {
+          statusBadge = `<span class="badge badge-verde" style="margin-left:5px;">✅ Pagada</span>`;
+        } else if (d !== null && d !== undefined && d < 0) {
+          statusBadge = `<span class="badge badge-rojo" style="margin-left:5px;">🔴 Vencida hace ${Math.abs(d)}d</span>`;
+        } else if (d !== null && d !== undefined && d === 0) {
+          statusBadge = `<span class="badge badge-amarillo" style="margin-left:5px;">🟡 Vence HOY</span>`;
+        } else if (d !== null && d !== undefined && d <= 7) {
+          statusBadge = `<span class="badge badge-amarillo" style="margin-left:5px;">🟡 Vence en ${d}d</span>`;
+        } else if (d !== null && d !== undefined) {
+          statusBadge = `<span class="badge badge-info" style="margin-left:5px;">⏳ Faltan ${d}d</span>`;
+        } else {
+          statusBadge = `<span class="badge badge-amarillo" style="margin-left:5px;">⏳ Impaga</span>`;
+        }
+
+        const paidBtn = g.pagada
+          ? `<button class="btn btn-sm btn-outline" onclick="toggleInvoicePaid('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}', false)">↩️ Marcar Impaga</button>`
+          : `<button class="btn btn-sm btn-success" onclick="toggleInvoicePaid('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}', true)">💰 Marcar Pagada</button>`;
+
+        const reminderBtns = !g.pagada
+          ? `<button class="btn btn-sm btn-outline" onclick="createInvoiceReminderDraft('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}')">✉️ Recordatorio Gmail</button>
+             <button class="btn btn-sm btn-outline" onclick="copyInvoiceReminderWhatsapp('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}', this)">💬 Copiar WhatsApp</button>`
+          : '';
+
+        const vencTxt = g.fecha_vencimiento ? ` · Vence: ${_formatDateCl(g.fecha_vencimiento)}` : '';
+        const notaTxt = g.nota_cobranza ? ` · 🏷️ ${escapeHtml(g.nota_cobranza)}` : '';
+        const pagoTxt = g.pagada && g.fecha_pago ? ` · Pagada: ${_formatDateCl(g.fecha_pago)}` : '';
+
         return `
           <div class="fuel-hist-card ${isOpen ? 'open' : ''}">
             <div class="fuel-hist-summary" onclick="toggleInvCard('${keyEsc}')">
@@ -2317,11 +2520,12 @@ function renderInvoicedHistory() {
                   <span class="fuel-hist-chev">▸</span>
                   <b>Fact ${escapeHtml(g.numero_factura)}</b> · <b>${escapeHtml(g.cliente)}</b>
                   <span class="badge badge-info" style="margin-left:5px;">${g.viajes.length} viaje(s)</span>
+                  ${statusBadge}
                 </div>
-                <span class="money">${formatCLP(g.total_neto)}</span>
+                <span class="money">${formatCLP(totalIva)}</span>
               </div>
               <div class="small muted" style="margin-top:2px; padding-left:18px;">
-                Fecha Fact: ${escapeHtml(g.fecha_factura || '-')}
+                Emisión: ${_formatDateCl(g.fecha_factura)}${vencTxt}${pagoTxt}${notaTxt} · Neto: ${formatCLP(g.total_neto)}
               </div>
             </div>
             <div class="fuel-hist-details" style="padding-top:8px;">
@@ -2331,8 +2535,10 @@ function renderInvoicedHistory() {
               ${
                 isAdmin()
                   ? `<div class="fuel-hist-actions">
+                      ${paidBtn}
+                      ${reminderBtns}
                       <button class="btn btn-sm btn-warning" onclick="openReparoModal('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}')">
-                        🛠️ Reparo / Nota de Crédito
+                        🛠️ Reparo / NC
                       </button>
                     </div>`
                   : ''

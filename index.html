@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=21" />
+  <link rel="stylesheet" href="./styles.css?v=23" />
 </head>
 <body>
   <header class="app-header">
@@ -227,8 +227,15 @@
         <p id="reparosCardDesc" class="muted" style="margin:0 0 10px;">
           Si hubo un error de valor, datos o necesitas emitir una Nota de Crédito, busca la factura aquí y registra el reparo.
         </p>
+        <div id="cobranzaSummaryBar" class="cob-summary-grid" style="margin-bottom:10px;"></div>
         <div class="fuel-filter-row" style="margin-bottom:10px;">
           <select id="invMonthFilter" onchange="onInvFilterChange()"></select>
+          <select id="invPaidFilter" onchange="onInvFilterChange()">
+            <option value="ALL">Todas (Pagadas e Impagas)</option>
+            <option value="URGENT">🔴 Vencidas y por vencer (≤7d)</option>
+            <option value="UNPAID">⏳ Todas las Impagas</option>
+            <option value="PAID">✅ Solo Pagadas</option>
+          </select>
           <input id="searchInvoiceInput" type="text" placeholder="Buscar por N° Factura, cliente, guía o contenedor..." oninput="onInvFilterChange()" />
         </div>
         <div id="invoicedListContainer">
@@ -910,6 +917,6 @@
   </div>
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=21"></script>
+  <script src="./app.js?v=23"></script>
 </body>
 </html>
