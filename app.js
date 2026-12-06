@@ -1043,7 +1043,17 @@ function renderTripCardHtml(t, idx) {
         </div>
         <div class="field">
           <label>Depósito</label>
-          <input type="text" list="dlDepositos" value="${escapeHtml(t.deposito || '')}" onchange="updateExtractedField(${idx}, 'deposito_raw', this.value)" />
+          <select onchange="updateExtractedDeposito(${idx}, this.value, this)">
+            ${(() => {
+              const cur = String(t.deposito || t.deposito_raw || '').trim().toUpperCase();
+              const base = (state.catalog.depositos || []).slice();
+              if (cur && !base.includes(cur)) base.unshift(cur);
+              return [`<option value="">(Seleccionar)</option>`]
+                .concat(base.map((dep) => `<option value="${escapeHtml(dep)}" ${cur === dep ? 'selected' : ''}>${escapeHtml(dep)}</option>`))
+                .concat([`<option value="__OTRO__">➕ Otro (escribir)...</option>`])
+                .join('');
+            })()}
+          </select>
         </div>
         <div class="field">
           <label>Fecha Devolución</label>
@@ -1063,7 +1073,7 @@ function renderTripCardHtml(t, idx) {
         </div>
         <div class="field">
           <label>Patente Camión</label>
-          <input type="text" value="${escapeHtml(t.camion || '')}" onchange="updateExtractedField(${idx}, 'camion', this.value.toUpperCase())" />
+          <input type="text" value="${escapeHtml(t.camion || '')}" oninput="updateExtractedPlate(${idx}, this.value, false)" onchange="updateExtractedPlate(${idx}, this.value, true)" />
         </div>
         <div class="field">
           <label>Chofer</label>
@@ -1095,11 +1105,43 @@ function renderTripCardHtml(t, idx) {
 function updateExtractedField(idx, field, val) {
   state.extractedTrips[idx][field] = val;
   if (field === 'cliente_raw') state.extractedTrips[idx].cliente = val;
+  if (field === 'deposito_raw') state.extractedTrips[idx].deposito = String(val || '').trim().toUpperCase();
   if (field === 'valor_flete' || field === 'valor_adicional') {
     const f = Number(state.extractedTrips[idx].valor_flete) || 0;
     const a = Number(state.extractedTrips[idx].valor_adicional) || 0;
     state.extractedTrips[idx].valor_neto = f + a;
   }
+}
+
+function updateExtractedDeposito(idx, val, selectEl) {
+  let finalVal = val;
+  if (val === '__OTRO__') {
+    const custom = prompt('Escribe el nombre del depósito:');
+    if (custom && custom.trim()) {
+      finalVal = custom.trim().toUpperCase();
+      state.extractedTrips[idx].deposito_raw = finalVal;
+      state.extractedTrips[idx].deposito = finalVal;
+      renderExtractedTrips();
+      return;
+    }
+    if (selectEl) selectEl.value = String(state.extractedTrips[idx].deposito || '').trim().toUpperCase();
+    return;
+  }
+  state.extractedTrips[idx].deposito_raw = finalVal;
+  state.extractedTrips[idx].deposito = finalVal;
+}
+
+function updateExtractedPlate(idx, val, shouldRender) {
+  const plate = String(val || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  const t = state.extractedTrips[idx];
+  t.camion = plate;
+  if (!t.detalle_col_j_editado) {
+    const propia = new Set(state.catalog.flota_propia || ['DKXP21', 'DKXP22', 'BBPS68', 'YW8114']);
+    const esTerc = Boolean((plate && !propia.has(plate)) || (!plate && t.chofer === 'CRIS'));
+    t.es_tercero = esTerc;
+    t.detalle_col_j = esTerc ? 'POR PAGAR' : '';
+  }
+  if (shouldRender) renderExtractedTrips();
 }
 
 function updateExtractedContainer(idx, val) {
