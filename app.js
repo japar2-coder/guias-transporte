@@ -5,11 +5,13 @@ const STORAGE_PIN_KEY = 'stp_gas_pin';
 
 const state = {
   connected: false,
+  currentModule: 'inicio',
   catalog: {
     clientes: [],
     choferes: [],
     depositos: [],
     flota_propia: [],
+    flota_empresas: [],
     detalle_col_j_options: ['', 'POR PAGAR', 'PORTEO', 'SIN IVA'],
     client_configs: []
   },
@@ -24,7 +26,13 @@ const state = {
   lastInvoiceResult: null,
   // Etapa 3
   invoicedGroups: [],
-  reparosLog: []
+  reparosLog: [],
+  // Módulo 1: Combustible
+  fuel: {
+    guidePhoto: null, // { name, base64, dataUrl, mimeType }
+    purchaseItems: [],
+    dashboard: null
+  }
 };
 
 /* ========================= INIT ========================= */
@@ -35,9 +43,16 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('inputCamera').addEventListener('change', (e) => handleFilesSelected(e.target.files, e.target));
   document.getElementById('inputGallery').addEventListener('change', (e) => handleFilesSelected(e.target.files, e.target));
+  document.getElementById('fuelGuideCamera').addEventListener('change', (e) => handleFuelGuideSelected(e.target.files, e.target));
+  document.getElementById('fuelGuideGallery').addEventListener('change', (e) => handleFuelGuideSelected(e.target.files, e.target));
 
   document.getElementById('invDateInput').value = todayIso();
   document.getElementById('repFecha').value = todayIso();
+  document.getElementById('fuelDate').value = todayIso();
+  document.getElementById('loadDate').value = todayIso();
+
+  resetFuelPurchaseForm();
+  openModule('inicio');
 
   const savedUrl = localStorage.getItem(STORAGE_URL_KEY) || '';
   const savedPin = localStorage.getItem(STORAGE_PIN_KEY) || '';
@@ -164,7 +179,68 @@ function openLightbox(src, title = 'Documento') {
   document.getElementById('lightboxModal').classList.add('open');
 }
 
+function openModule(mod) {
+  state.currentModule = mod;
+  const backBtn = document.getElementById('btnBackHome');
+  const titleEl = document.getElementById('headerTitle');
+  const subEl = document.getElementById('headerSub');
+  const navFact = document.getElementById('nav-facturacion');
+  const navComb = document.getElementById('nav-combustible');
+
+  navFact.style.display = 'none';
+  navComb.style.display = 'none';
+
+  if (mod === 'inicio') {
+    backBtn.style.display = 'none';
+    titleEl.textContent = 'Pardo Ampuero';
+    subEl.textContent = 'Gestión de Transporte';
+    switchTab('inicio');
+  } else if (mod === 'facturacion') {
+    backBtn.style.display = 'inline-flex';
+    titleEl.textContent = 'Registro y Facturación';
+    subEl.textContent = 'Guías · SII · Reparos';
+    navFact.style.display = 'flex';
+    switchTab('capturar');
+  } else if (mod === 'combustible') {
+    backBtn.style.display = 'inline-flex';
+    titleEl.textContent = 'Combustible';
+    subEl.textContent = 'Estanque 7.000 L · Flota';
+    navComb.style.display = 'flex';
+    switchTab('comb-compras');
+    if (state.connected && !state.fuel.dashboard) {
+      loadFuelDashboard(false);
+    }
+  } else if (mod === 'ajustes') {
+    backBtn.style.display = 'inline-flex';
+    titleEl.textContent = 'Ajustes y Flota';
+    subEl.textContent = 'Google · Clientes · RUTs';
+    switchTab('ajustes');
+  }
+}
+
 function switchTab(tabName) {
+  // Sincronizar módulo si se llamó directamente a switchTab(...)
+  if (tabName === 'ajustes' && state.currentModule !== 'ajustes') {
+    openModule('ajustes');
+    return;
+  }
+  if ((tabName === 'capturar' || tabName === 'facturar' || tabName === 'reparos') && state.currentModule !== 'facturacion') {
+    state.currentModule = 'facturacion';
+    document.getElementById('btnBackHome').style.display = 'inline-flex';
+    document.getElementById('headerTitle').textContent = 'Registro y Facturación';
+    document.getElementById('headerSub').textContent = 'Guías · SII · Reparos';
+    document.getElementById('nav-facturacion').style.display = 'flex';
+    document.getElementById('nav-combustible').style.display = 'none';
+  }
+  if (tabName.startsWith('comb-') && state.currentModule !== 'combustible') {
+    state.currentModule = 'combustible';
+    document.getElementById('btnBackHome').style.display = 'inline-flex';
+    document.getElementById('headerTitle').textContent = 'Combustible';
+    document.getElementById('headerSub').textContent = 'Estanque 7.000 L · Flota';
+    document.getElementById('nav-facturacion').style.display = 'none';
+    document.getElementById('nav-combustible').style.display = 'flex';
+  }
+
   document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
   document.querySelectorAll('.nav-btn').forEach((b) => b.classList.remove('active'));
   const panel = document.getElementById('tab-' + tabName);
@@ -176,6 +252,10 @@ function switchTab(tabName) {
     loadPendingTrips();
   } else if (tabName === 'reparos' && state.connected && state.invoicedGroups.length === 0) {
     loadInvoicedHistory();
+  } else if (tabName.startsWith('comb-') && state.connected && !state.fuel.dashboard) {
+    loadFuelDashboard(false);
+  } else if (tabName === 'comb-cargas') {
+    updateSelectedTruckStockHint();
   }
 }
 
@@ -237,11 +317,14 @@ async function testConnection(silent = false) {
     const info = res.status || {};
     document.getElementById('connDetails').innerHTML = `
       <div><b>Planilla:</b> ${escapeHtml(info.spreadsheet_name || 'Conectada')}</div>
-      <div><b>Carpeta Drive:</b> ${escapeHtml(info.root_folder_name || 'Facturas Sociedad')}</div>
+      <div><b>Carpeta Facturas:</b> ${escapeHtml(info.root_folder_name || 'Facturas Sociedad')}</div>
+      <div><b>Carpeta Combustible:</b> ${escapeHtml(info.fuel_folder_name || 'Combustible')}</div>
       <div><b>Cuenta Gmail:</b> ${escapeHtml(info.user_email || 'Activa')}</div>
       <div><b>Gemini API Key:</b> ${info.gemini_configured ? '✅ Configurada' : '❌ Falta configurar GEMINI_API_KEY en Apps Script'}</div>
     `;
     renderClientConfigs();
+    renderFlotaConfigs();
+    populateFuelTruckSelects();
     if (!silent) showToast('Conectado correctamente a Google Drive y Sheets.', 'ok');
   } catch (err) {
     state.connected = false;
@@ -1957,5 +2040,829 @@ async function submitReparoNc() {
     showToast(err.message, 'err');
   } finally {
     hideLoader();
+  }
+}
+
+
+/* ============================================================================
+ * AJUSTES: FLOTA PROPIA Y EMPRESAS (RUTs)
+ * ============================================================================ */
+
+function getActiveOwnFleet() {
+  const list = state.catalog.flota_empresas || [];
+  const active = list.filter((f) => f.tipo === 'PROPIO' && f.activo !== 'NO' && f.patente);
+  if (active.length) return active;
+  return [
+    { patente: 'DKXP22', rut: '76.346.702-3', empresa: 'Sociedad de Transportes Pardo Ampuero y Cía. Ltda.', tipo: 'PROPIO', activo: 'SI' },
+    { patente: 'DKXP21', rut: '76.632.091-0', empresa: 'Transportes Renato Pardo Lizama EIRL', tipo: 'PROPIO', activo: 'SI' },
+    { patente: 'YW8114', rut: '77.869.787-4', empresa: 'Transportes Jose Pardo Ampuero SPA', tipo: 'PROPIO', activo: 'SI' },
+    { patente: 'BBPS68', rut: '78.273.034-7', empresa: 'Transportes y Servicios Pardo SPA', tipo: 'PROPIO', activo: 'SI' }
+  ];
+}
+
+function renderFlotaConfigs() {
+  const container = document.getElementById('flotaConfigList');
+  if (!container) return;
+  const list = state.catalog.flota_empresas || [];
+  if (!list.length) {
+    container.innerHTML = '<p class="muted">Conecta tu Apps Script para cargar los camiones y RUTs.</p>';
+    return;
+  }
+
+  container.innerHTML = list
+    .map(
+      (f, idx) => `
+      <div class="client-config-card">
+        <div class="form-grid">
+          <div class="field">
+            <label>Patente</label>
+            <input type="text" value="${escapeHtml(f.patente)}" style="text-transform:uppercase;"
+              onchange="state.catalog.flota_empresas[${idx}].patente = this.value.toUpperCase().replace(/[^A-Z0-9]/g, '')" />
+          </div>
+          <div class="field">
+            <label>RUT Empresa</label>
+            <input type="text" placeholder="Ej. 76.346.702-3" value="${escapeHtml(f.rut || '')}"
+              onchange="state.catalog.flota_empresas[${idx}].rut = this.value.trim()" />
+          </div>
+          <div class="field full">
+            <label>Razón Social / Empresa</label>
+            <input type="text" placeholder="Ej. Transportes ..." value="${escapeHtml(f.empresa || '')}"
+              onchange="state.catalog.flota_empresas[${idx}].empresa = this.value.trim()" />
+          </div>
+          <div class="field">
+            <label>Tipo</label>
+            <select onchange="state.catalog.flota_empresas[${idx}].tipo = this.value">
+              <option value="PROPIO" ${f.tipo === 'PROPIO' ? 'selected' : ''}>PROPIO</option>
+              <option value="TERCERO" ${f.tipo === 'TERCERO' ? 'selected' : ''}>TERCERO</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Activo</label>
+            <select onchange="state.catalog.flota_empresas[${idx}].activo = this.value">
+              <option value="SI" ${f.activo !== 'NO' ? 'selected' : ''}>SI</option>
+              <option value="NO" ${f.activo === 'NO' ? 'selected' : ''}>NO</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    `
+    )
+    .join('');
+}
+
+function addFlotaRow() {
+  if (!Array.isArray(state.catalog.flota_empresas)) {
+    state.catalog.flota_empresas = [];
+  }
+  state.catalog.flota_empresas.push({
+    patente: '',
+    rut: '',
+    empresa: '',
+    tipo: 'PROPIO',
+    activo: 'SI'
+  });
+  renderFlotaConfigs();
+}
+
+async function saveFlotaConfigs() {
+  const valid = (state.catalog.flota_empresas || []).filter((f) => f.patente && f.patente.trim());
+  showLoader('Guardando flota y RUTs en Google Sheets...');
+  try {
+    const res = await apiCall('save_flota_empresas', { flota_empresas: valid });
+    state.catalog.flota_empresas = res.flota_empresas || valid;
+    renderFlotaConfigs();
+    populateFuelTruckSelects();
+    renderFuelPurchaseItems();
+    showToast('Flota y empresas guardadas en App_Flota_Empresas.', 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+/* ============================================================================
+ * MÓDULO 1: COMBUSTIBLE Y RENDIMIENTO
+ * ============================================================================ */
+
+function formatLiters(val) {
+  const n = Math.round((Number(val) || 0) * 10) / 10;
+  return n.toString().replace('.', ',') + ' L';
+}
+
+function populateFuelTruckSelects() {
+  const fleet = getActiveOwnFleet();
+  const selLoad = document.getElementById('loadCamionSelect');
+  if (selLoad) {
+    const prev = selLoad.value;
+    selLoad.innerHTML = fleet
+      .map((f) => `<option value="${escapeHtml(f.patente)}">${escapeHtml(f.patente)} — ${escapeHtml(f.empresa || f.rut)}</option>`)
+      .join('');
+    if (prev && fleet.some((f) => f.patente === prev)) selLoad.value = prev;
+  }
+
+  const selInit = document.getElementById('initBalCamion');
+  if (selInit) {
+    selInit.innerHTML =
+      fleet.map((f) => `<option value="${escapeHtml(f.patente)}">${escapeHtml(f.patente)} (${escapeHtml(f.rut)})</option>`).join('') +
+      `<option value="ESTANQUE_GENERAL">Estanque general (sin asignar a camión)</option>`;
+  }
+
+  updateSelectedTruckStockHint();
+}
+
+/* ---------- 1. COMPRAS (GUÍA IA + MANUAL) ---------- */
+
+function resetFuelPurchaseForm() {
+  clearFuelGuidePhoto();
+  const d = document.getElementById('fuelDate');
+  if (d) d.value = todayIso();
+  const g = document.getElementById('fuelGuiaNum');
+  if (g) g.value = '';
+  const p = document.getElementById('fuelProveedor');
+  if (p) p.value = '';
+  const pr = document.getElementById('fuelPrecioUnit');
+  if (pr) pr.value = '';
+  const n = document.getElementById('fuelNota');
+  if (n) n.value = '';
+
+  const fleet = getActiveOwnFleet();
+  const first = fleet[0] || { patente: 'DKXP22', rut: '76.346.702-3', empresa: '' };
+  state.fuel.purchaseItems = [
+    {
+      camion: first.patente,
+      rut: first.rut,
+      empresa: first.empresa,
+      litros: '',
+      destino: 'ESTANQUE'
+    }
+  ];
+  renderFuelPurchaseItems();
+}
+
+async function handleFuelGuideSelected(fileList, inputEl) {
+  const file = fileList && fileList[0];
+  if (!file) return;
+  try {
+    showLoader('Preparando foto de la guía...');
+    const comp = await compressImage(file, 1800, 0.84);
+    state.fuel.guidePhoto = {
+      name: file.name || 'guia_petroleo.jpg',
+      base64: comp.base64,
+      dataUrl: comp.dataUrl,
+      mimeType: 'image/jpeg'
+    };
+    document.getElementById('fuelGuideThumb').src = comp.dataUrl;
+    document.getElementById('fuelGuideFileName').textContent = `${state.fuel.guidePhoto.name} (${comp.sizeKb} KB)`;
+    document.getElementById('fuelGuidePreviewBox').style.display = 'block';
+  } catch (err) {
+    showToast(err.message || 'No se pudo cargar la foto.', 'err');
+  } finally {
+    hideLoader();
+    if (inputEl) inputEl.value = '';
+  }
+}
+
+function clearFuelGuidePhoto() {
+  state.fuel.guidePhoto = null;
+  const box = document.getElementById('fuelGuidePreviewBox');
+  if (box) box.style.display = 'none';
+}
+
+async function analyzeFuelGuidePhoto() {
+  if (!state.fuel.guidePhoto) {
+    showToast('Primero selecciona o toma la foto de la guía.', 'err');
+    return;
+  }
+  showLoader('Leyendo guía de petróleo con Gemini IA...');
+  try {
+    const res = await apiCall('extract_fuel_guide', { photo: state.fuel.guidePhoto });
+    const g = res.guia || {};
+    if (g.fecha) document.getElementById('fuelDate').value = g.fecha;
+    if (g.numero_guia) document.getElementById('fuelGuiaNum').value = g.numero_guia;
+    if (g.proveedor) document.getElementById('fuelProveedor').value = g.proveedor;
+    if (g.precio_unitario) document.getElementById('fuelPrecioUnit').value = g.precio_unitario;
+    if (g.observacion) document.getElementById('fuelNota').value = g.observacion;
+
+    if (Array.isArray(g.items) && g.items.length) {
+      state.fuel.purchaseItems = g.items.map((it) => ({
+        camion: it.camion || '',
+        rut: it.rut || '',
+        empresa: it.empresa || '',
+        litros: it.litros || '',
+        destino: it.destino || 'ESTANQUE',
+        rut_corregido: Boolean(it.rut_corregido)
+      }));
+    }
+    renderFuelPurchaseItems();
+    showToast(`Guía leída: ${state.fuel.purchaseItems.length} línea(s) detectada(s). Revisa y guarda.`, 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+function addFuelPurchaseRow() {
+  state.fuel.purchaseItems.push({
+    camion: '',
+    rut: '',
+    empresa: '',
+    litros: '',
+    destino: 'ESTANQUE'
+  });
+  renderFuelPurchaseItems();
+}
+
+function removeFuelPurchaseRow(idx) {
+  state.fuel.purchaseItems.splice(idx, 1);
+  if (!state.fuel.purchaseItems.length) {
+    addFuelPurchaseRow();
+    return;
+  }
+  renderFuelPurchaseItems();
+}
+
+function onFuelItemTruckChange(idx, patente) {
+  const item = state.fuel.purchaseItems[idx];
+  if (!item) return;
+  item.camion = patente;
+  const f = getActiveOwnFleet().find((x) => x.patente === patente);
+  if (f) {
+    item.rut = f.rut;
+    item.empresa = f.empresa;
+  }
+  renderFuelPurchaseItems();
+}
+
+function renderFuelPurchaseItems() {
+  const container = document.getElementById('fuelPurchaseItems');
+  if (!container) return;
+  const fleet = getActiveOwnFleet();
+
+  container.innerHTML = state.fuel.purchaseItems
+    .map((it, idx) => {
+      const options =
+        `<option value="">— Seleccionar —</option>` +
+        fleet
+          .map(
+            (f) =>
+              `<option value="${escapeHtml(f.patente)}" ${it.camion === f.patente ? 'selected' : ''}>${escapeHtml(f.patente)} (${escapeHtml(f.rut)})</option>`
+          )
+          .join('') +
+        (it.camion && !fleet.some((f) => f.patente === it.camion)
+          ? `<option value="${escapeHtml(it.camion)}" selected>${escapeHtml(it.camion)}</option>`
+          : '');
+
+      return `
+        <div class="fuel-item-card">
+          <div class="form-grid">
+            <div class="field">
+              <label>Camión / RUT</label>
+              <select onchange="onFuelItemTruckChange(${idx}, this.value)">${options}</select>
+            </div>
+            <div class="field">
+              <label>Litros *</label>
+              <input type="number" step="0.1" inputmode="decimal" placeholder="Ej. 500"
+                value="${escapeHtml(it.litros)}"
+                oninput="state.fuel.purchaseItems[${idx}].litros = this.value; recalcFuelPurchaseTotals()" />
+            </div>
+            <div class="field">
+              <label>Destino</label>
+              <select onchange="state.fuel.purchaseItems[${idx}].destino = this.value">
+                <option value="ESTANQUE" ${it.destino !== 'DIRECTO' ? 'selected' : ''}>🛢️ A Estanque (7.000 L)</option>
+                <option value="DIRECTO" ${it.destino === 'DIRECTO' ? 'selected' : ''}>🚛 Directo a Camión</option>
+              </select>
+            </div>
+            <div class="field" style="justify-content:flex-end;">
+              <button type="button" class="btn btn-sm btn-outline" onclick="removeFuelPurchaseRow(${idx})">🗑️ Quitar</button>
+            </div>
+          </div>
+          ${it.empresa ? `<div class="small muted" style="margin-top:6px;">${escapeHtml(it.empresa)} · RUT ${escapeHtml(it.rut)}${it.rut_corregido ? ' <span class="badge badge-info">RUT ajustado</span>' : ''}</div>` : ''}
+        </div>
+      `;
+    })
+    .join('');
+
+  recalcFuelPurchaseTotals();
+}
+
+function recalcFuelPurchaseTotals() {
+  const precio = Number(document.getElementById('fuelPrecioUnit')?.value) || 0;
+  let sumL = 0;
+  (state.fuel.purchaseItems || []).forEach((it) => {
+    sumL += Number(it.litros) || 0;
+  });
+  const elL = document.getElementById('fuelSumLitros');
+  const elT = document.getElementById('fuelSumTotal');
+  if (elL) elL.textContent = formatLiters(sumL);
+  if (elT) elT.textContent = formatCLP(sumL * precio);
+}
+
+async function submitFuelPurchase() {
+  const fecha = document.getElementById('fuelDate').value || todayIso();
+  const numero_guia = document.getElementById('fuelGuiaNum').value.trim();
+  const proveedor = document.getElementById('fuelProveedor').value.trim();
+  const precio_unitario = Number(document.getElementById('fuelPrecioUnit').value) || 0;
+  const nota = document.getElementById('fuelNota').value.trim();
+
+  const validItems = (state.fuel.purchaseItems || [])
+    .filter((it) => Number(it.litros) > 0)
+    .map((it) => ({
+      camion: it.camion,
+      rut: it.rut,
+      empresa: it.empresa,
+      litros: Number(it.litros),
+      destino: it.destino || 'ESTANQUE',
+      precio_unit: precio_unitario,
+      total: Math.round(Number(it.litros) * precio_unitario)
+    }));
+
+  if (!validItems.length) {
+    showToast('Ingresa al menos una línea con litros mayores a 0.', 'err');
+    return;
+  }
+
+  showLoader('Guardando compra en Google Sheets y respaldo en Drive...');
+  try {
+    const res = await apiCall('save_fuel_purchase', {
+      fecha,
+      numero_guia,
+      proveedor,
+      precio_unitario,
+      nota,
+      items: validItems,
+      photo: state.fuel.guidePhoto
+        ? {
+            name: state.fuel.guidePhoto.name,
+            base64: state.fuel.guidePhoto.base64,
+            mimeType: state.fuel.guidePhoto.mimeType
+          }
+        : null
+    });
+    resetFuelPurchaseForm();
+    showToast(`✅ Compra guardada (${res.saved_count} línea(s)).`, 'ok');
+    await loadFuelDashboard(true);
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+async function deleteFuelPurchaseUI(purchaseId) {
+  if (!confirm('¿Eliminar esta línea de compra de petróleo?')) return;
+  showLoader('Eliminando compra...');
+  try {
+    await apiCall('delete_fuel_purchase', { purchase_id: purchaseId });
+    showToast('Compra eliminada.', 'ok');
+    await loadFuelDashboard(true);
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+function openAttachFuelInvoiceModal(purchaseId) {
+  const dash = state.fuel.dashboard;
+  const item = dash && (dash.compras || []).find((c) => c.id === purchaseId);
+  document.getElementById('attFuelPurchaseId').value = purchaseId;
+  document.getElementById('attFuelNum').value = item ? item.numero_factura || '' : '';
+  document.getElementById('attFuelPdf').value = '';
+  document.getElementById('attFuelSummary').innerHTML = item
+    ? `<b>${escapeHtml(item.camion || 'Sin patente')}</b> · ${formatLiters(item.litros)} · Guía ${escapeHtml(item.numero_guia || 'S/N')} (${escapeHtml(item.fecha)})`
+    : '';
+  document.getElementById('attachFuelInvModal').classList.add('open');
+}
+
+async function submitAttachFuelInvoice() {
+  const purchase_id = document.getElementById('attFuelPurchaseId').value;
+  const numero_factura = document.getElementById('attFuelNum').value.trim();
+  const pdfFile = document.getElementById('attFuelPdf').files[0] || null;
+  if (!numero_factura && !pdfFile) {
+    showToast('Ingresa el N° de Factura o selecciona el PDF.', 'err');
+    return;
+  }
+  showLoader('Subiendo factura de combustible a Drive...');
+  try {
+    let pdfPayload = null;
+    if (pdfFile) {
+      const b64 = await readFileAsBase64(pdfFile);
+      pdfPayload = { name: pdfFile.name, base64: b64 };
+    }
+    await apiCall('attach_fuel_invoice', {
+      purchase_id,
+      numero_factura,
+      pdf: pdfPayload
+    });
+    closeModal('attachFuelInvModal');
+    showToast('✅ Factura vinculada y respaldada en Drive.', 'ok');
+    await loadFuelDashboard(true);
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+/* ---------- 2. CARGAS DESDE ESTANQUE ---------- */
+
+function onLoadTipoChange() {
+  const isThird = document.getElementById('loadTipoCamion').value === 'TERCERO';
+  document.getElementById('loadOwnTruckWrap').style.display = isThird ? 'none' : 'flex';
+  document.getElementById('loadThirdPatWrap').style.display = isThird ? 'flex' : 'none';
+  document.getElementById('loadThirdChoferWrap').style.display = isThird ? 'flex' : 'none';
+  updateSelectedTruckStockHint();
+}
+
+function setQuickLoadLiters(val) {
+  document.getElementById('loadLitros').value = val;
+}
+
+function updateSelectedTruckStockHint() {
+  const box = document.getElementById('loadTruckStockHint');
+  if (!box) return;
+  const isThird = document.getElementById('loadTipoCamion')?.value === 'TERCERO';
+  if (isThird) {
+    box.style.display = 'block';
+    box.className = 'stock-hint-box';
+    box.innerHTML = 'ℹ️ Carga a <b>camión tercero</b>: se descontará del estanque de 7.000 L y quedará registrada aparte.';
+    return;
+  }
+
+  const camion = document.getElementById('loadCamionSelect')?.value;
+  const dash = state.fuel.dashboard;
+  if (!camion || !dash || !Array.isArray(dash.stock_camiones)) {
+    box.style.display = 'none';
+    return;
+  }
+
+  const st = dash.stock_camiones.find((x) => x.patente === camion);
+  if (!st) {
+    box.style.display = 'none';
+    return;
+  }
+
+  box.style.display = 'block';
+  if (st.saldo_estanque >= 0) {
+    box.className = 'stock-hint-box ok';
+    box.innerHTML = `🛢️ En estanque — <b>${escapeHtml(camion)}</b>: tiene <b>+${formatLiters(st.saldo_estanque)}</b> disponibles (compró ${formatLiters(st.comprado_estanque)} · cargó ${formatLiters(st.cargado_estanque)})`;
+  } else {
+    box.className = 'stock-hint-box warn';
+    box.innerHTML = `⚠️ En estanque — <b>${escapeHtml(camion)}</b>: está pasado en <b>${formatLiters(Math.abs(st.saldo_estanque))}</b> (compró ${formatLiters(st.comprado_estanque)} · cargó ${formatLiters(st.cargado_estanque)})`;
+  }
+}
+
+async function submitFuelLoad() {
+  const fecha = document.getElementById('loadDate').value || todayIso();
+  const tipo_camion = document.getElementById('loadTipoCamion').value;
+  const camion =
+    tipo_camion === 'TERCERO'
+      ? document.getElementById('loadThirdPatente').value.trim().toUpperCase()
+      : document.getElementById('loadCamionSelect').value;
+  const chofer_tercero = tipo_camion === 'TERCERO' ? document.getElementById('loadThirdChofer').value.trim() : '';
+  const litros = Number(document.getElementById('loadLitros').value) || 0;
+  const nota = document.getElementById('loadNota').value.trim();
+
+  if (!camion) {
+    showToast('Indica la patente del camión.', 'err');
+    return;
+  }
+  if (litros <= 0) {
+    showToast('Ingresa los litros cargados (mayor a 0).', 'err');
+    return;
+  }
+
+  showLoader('Registrando carga de petróleo...');
+  try {
+    await apiCall('save_fuel_load', {
+      fecha,
+      camion,
+      tipo_camion,
+      litros,
+      chofer_tercero,
+      nota
+    });
+    document.getElementById('loadLitros').value = '';
+    document.getElementById('loadNota').value = '';
+    if (tipo_camion === 'TERCERO') {
+      document.getElementById('loadThirdPatente').value = '';
+      document.getElementById('loadThirdChofer').value = '';
+    }
+    showToast(`⛽ Carga registrada: ${formatLiters(litros)} a ${camion}.`, 'ok');
+    await loadFuelDashboard(true);
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+async function deleteFuelLoadUI(loadId) {
+  if (!confirm('¿Eliminar esta carga registrada?')) return;
+  showLoader('Eliminando carga...');
+  try {
+    await apiCall('delete_fuel_load', { load_id: loadId });
+    showToast('Carga eliminada.', 'ok');
+    await loadFuelDashboard(true);
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+/* ---------- AJUSTE SALDO INICIAL ESTANQUE ---------- */
+
+function openInitialBalanceModal() {
+  populateFuelTruckSelects();
+  document.getElementById('initBalLitros').value = '';
+  document.getElementById('initBalPrecio').value = '';
+  document.getElementById('fuelInitialModal').classList.add('open');
+}
+
+async function submitInitialBalance() {
+  const camionSel = document.getElementById('initBalCamion').value;
+  const litros = Number(document.getElementById('initBalLitros').value) || 0;
+  const precio = Number(document.getElementById('initBalPrecio').value) || 0;
+  if (litros <= 0) {
+    showToast('Ingresa los litros iniciales (mayor a 0).', 'err');
+    return;
+  }
+
+  const camion = camionSel === 'ESTANQUE_GENERAL' ? '' : camionSel;
+  const f = getActiveOwnFleet().find((x) => x.patente === camion);
+
+  showLoader('Guardando saldo inicial en estanque...');
+  try {
+    await apiCall('save_fuel_purchase', {
+      fecha: todayIso(),
+      numero_guia: 'SALDO-INICIAL',
+      proveedor: 'SALDO INICIAL ESTANQUE',
+      precio_unitario: precio,
+      nota: 'Ajuste inicial de petróleo disponible en estanque 7.000 L',
+      items: [
+        {
+          camion,
+          rut: f ? f.rut : '',
+          empresa: f ? f.empresa : 'Estanque General',
+          litros,
+          destino: 'ESTANQUE',
+          precio_unit: precio,
+          total: Math.round(litros * precio)
+        }
+      ]
+    });
+    closeModal('fuelInitialModal');
+    showToast(`⚖️ Saldo inicial guardado: +${formatLiters(litros)}.`, 'ok');
+    await loadFuelDashboard(true);
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+/* ---------- 3. DASHBOARD, STOCK Y RENDIMIENTO ---------- */
+
+async function loadFuelDashboard(showSpinner = true) {
+  const monthSel = document.getElementById('fuelMonthSelect');
+  const selectedMonth = monthSel && monthSel.value ? monthSel.value : '';
+  if (showSpinner) showLoader('Actualizando combustible y rendimiento...');
+  try {
+    const res = await apiCall('get_fuel_dashboard', { month_filter: selectedMonth });
+    state.fuel.dashboard = res;
+    if (Array.isArray(res.flota_empresas) && res.flota_empresas.length) {
+      state.catalog.flota_empresas = res.flota_empresas;
+      populateFuelTruckSelects();
+    }
+    renderFuelDashboard();
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    if (showSpinner) hideLoader();
+  }
+}
+
+function _formatMonthLabel(ym) {
+  if (ym === 'ALL') return 'Todo el año (acumulado)';
+  const m = String(ym || '').match(/^(\d{4})-(\d{2})$/);
+  if (!m) return ym;
+  const names = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
+  return `${names[parseInt(m[2], 10) - 1] || m[2]} ${m[1]}`;
+}
+
+function renderFuelDashboard() {
+  const dash = state.fuel.dashboard;
+  if (!dash) return;
+
+  // 1) Mini barra estanque en tab Cargas
+  const est = dash.estanque || { capacidad: 7000, stock_actual: 0, porcentaje: 0, ingresados: 0, salidos: 0 };
+  const miniEl = document.getElementById('miniTankStock');
+  if (miniEl) {
+    miniEl.textContent = `${formatLiters(est.stock_actual)} (${est.porcentaje}%)`;
+  }
+  updateSelectedTruckStockHint();
+
+  // 2) Gauge Estanque en tab Rendimiento
+  const gaugeBox = document.getElementById('fuelTankGaugeBox');
+  if (gaugeBox) {
+    gaugeBox.innerHTML = `
+      <div style="display:flex; justify-content:space-between; align-items:baseline;">
+        <span style="font-size:22px; font-weight:800; color:var(--primary);">${formatLiters(est.stock_actual)}</span>
+        <span class="small muted">de ${formatLiters(est.capacidad)} (${est.porcentaje}%)</span>
+      </div>
+      <div class="tank-gauge-track">
+        <div class="tank-gauge-fill" style="width:${Math.max(0, Math.min(100, est.porcentaje))}%;"></div>
+      </div>
+      <div class="tank-stats-row">
+        <div class="tank-stat">
+          <div class="lbl">Ingresado</div>
+          <div class="val">${formatLiters(est.ingresados)}</div>
+        </div>
+        <div class="tank-stat">
+          <div class="lbl">Cargado</div>
+          <div class="val">${formatLiters(est.salidos)}</div>
+        </div>
+        <div class="tank-stat">
+          <div class="lbl">Precio prom.</div>
+          <div class="val">${dash.avg_price_litro ? formatCLP(dash.avg_price_litro) + '/L' : '—'}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  // 3) Stock por camión en estanque
+  const stockGrid = document.getElementById('fuelTruckStockGrid');
+  if (stockGrid) {
+    const list = dash.stock_camiones || [];
+    if (!list.length) {
+      stockGrid.innerHTML = '<p class="muted">Sin camiones propios configurados.</p>';
+    } else {
+      stockGrid.innerHTML = list
+        .map((st) => {
+          const isNeg = st.saldo_estanque < 0;
+          const badgeTxt = isNeg
+            ? `Pasado en ${formatLiters(Math.abs(st.saldo_estanque))}`
+            : `Disponible: +${formatLiters(st.saldo_estanque)}`;
+          return `
+            <div class="truck-stock-card ${isNeg ? 'neg' : 'pos'}">
+              <div class="truck-plate">${escapeHtml(st.patente)}</div>
+              <div class="small muted" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(st.empresa || st.rut)}</div>
+              <div class="stock-pill ${isNeg ? 'neg' : 'pos'}">${badgeTxt}</div>
+              <div class="small muted" style="margin-top:6px;">
+                Compró: <b>${formatLiters(st.comprado_estanque)}</b> · Cargó: <b>${formatLiters(st.cargado_estanque)}</b>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+    }
+  }
+
+  // 4) Selector de meses
+  const monthSel = document.getElementById('fuelMonthSelect');
+  if (monthSel) {
+    const months = dash.available_months || [];
+    const current = dash.month_filter || 'ALL';
+    monthSel.innerHTML =
+      months.map((m) => `<option value="${escapeHtml(m)}" ${m === current ? 'selected' : ''}>${escapeHtml(_formatMonthLabel(m))}</option>`).join('') +
+      `<option value="ALL" ${current === 'ALL' ? 'selected' : ''}>Todo el año (acumulado)</option>`;
+  }
+
+  // 5) Rendimiento L/viaje por camión
+  const rendBox = document.getElementById('fuelRendimientoList');
+  if (rendBox) {
+    const rList = dash.rendimiento || [];
+    if (!rList.length) {
+      rendBox.innerHTML = '<p class="muted">Aún no hay movimientos para este período.</p>';
+    } else {
+      rendBox.innerHTML = rList
+        .map((r) => {
+          const kpi = r.litros_por_viaje != null ? `${r.litros_por_viaje.toString().replace('.', ',')} L / viaje` : 'Sin viajes';
+          return `
+            <div class="rend-card">
+              <div class="rend-head">
+                <div>
+                  <div class="truck-plate">${escapeHtml(r.patente)}</div>
+                  <div class="small muted">${escapeHtml(r.empresa || '')}</div>
+                </div>
+                <div class="rend-kpi">${kpi}</div>
+              </div>
+              <div class="rend-metrics">
+                <div>Viajes: <b>${r.viajes}</b></div>
+                <div>Consumido: <b>${formatLiters(r.litros_consumidos)}</b></div>
+                <div>Comprado mes: <b>${formatLiters(r.litros_comprados)}</b></div>
+                <div>Gasto aprox.: <b>${formatCLP(r.gasto_estimado)}</b></div>
+                <div>Flete neto: <b>${formatCLP(r.flete_neto)}</b></div>
+                <div>En estanque: <b style="color:${r.saldo_estanque < 0 ? '#fca5a5' : '#86efac'};">${r.saldo_estanque >= 0 ? '+' : ''}${formatLiters(r.saldo_estanque)}</b></div>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+    }
+  }
+
+  // Terceros en el período
+  const tercBox = document.getElementById('fuelTercerosBox');
+  if (tercBox) {
+    const t = dash.terceros_mes || { litros: 0, cargas: [] };
+    if (t.litros > 0) {
+      tercBox.innerHTML = `
+        <div class="fuel-hist-row">
+          <div class="fuel-hist-top">
+            <b>🚚 Petróleo entregado a Terceros (${_formatMonthLabel(dash.month_filter)})</b>
+            <span class="badge badge-info">${formatLiters(t.litros)}</span>
+          </div>
+          <div class="small muted" style="margin-top:6px;">
+            ${t.cargas.map((c) => `${escapeHtml(c.fecha)} · <b>${escapeHtml(c.camion)}</b>${c.chofer ? ' (' + escapeHtml(c.chofer) + ')' : ''}: ${formatLiters(c.litros)}`).join('<br/>')}
+          </div>
+        </div>
+      `;
+    } else {
+      tercBox.innerHTML = '';
+    }
+  }
+
+  // 6) Historial de Compras
+  const compBox = document.getElementById('fuelComprasHistory');
+  if (compBox) {
+    const compras = dash.compras || [];
+    if (!compras.length) {
+      compBox.innerHTML = '<p class="muted">Aún no hay compras registradas.</p>';
+    } else {
+      compBox.innerHTML = compras
+        .map((c) => {
+          const destBadge =
+            c.destino === 'DIRECTO'
+              ? '<span class="badge badge-info">🚛 Directo</span>'
+              : '<span class="badge badge-ok">🛢️ Estanque</span>';
+          const factBtn = c.factura_url
+            ? `<a class="btn btn-sm btn-outline" href="${escapeHtml(c.factura_url)}" target="_blank" rel="noopener">📄 Fact ${escapeHtml(c.numero_factura || '')}</a>`
+            : `<button class="btn btn-sm btn-outline" onclick="openAttachFuelInvoiceModal('${escapeHtml(c.id)}')">📎 Adjuntar Factura</button>`;
+          const guiaLink = c.guia_url
+            ? `<a class="btn btn-sm btn-outline" href="${escapeHtml(c.guia_url)}" target="_blank" rel="noopener">🖼️ Ver Guía</a>`
+            : '';
+
+          return `
+            <div class="fuel-hist-row">
+              <div class="fuel-hist-top">
+                <div>
+                  <b>${escapeHtml(c.camion || 'Estanque')}</b> · <b>${formatLiters(c.litros)}</b>
+                  <span class="small muted">(${escapeHtml(c.fecha)})</span>
+                </div>
+                ${destBadge}
+              </div>
+              <div class="small muted" style="margin-top:4px;">
+                Guía: <b>${escapeHtml(c.numero_guia || 'S/N')}</b> · ${escapeHtml(c.proveedor || 'Sin proveedor')}
+                ${c.total ? ` · ${formatCLP(c.total)} (${formatCLP(c.precio_unit)}/L)` : ''}
+              </div>
+              <div class="fuel-hist-actions">
+                ${guiaLink}
+                ${factBtn}
+                <button class="btn btn-sm btn-outline" onclick="deleteFuelPurchaseUI('${escapeHtml(c.id)}')">🗑️</button>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+    }
+  }
+
+  // 7) Historial de Cargas
+  const cargBox = document.getElementById('fuelCargasHistory');
+  if (cargBox) {
+    const cargas = dash.cargas || [];
+    if (!cargas.length) {
+      cargBox.innerHTML = '<p class="muted">Aún no hay cargas registradas.</p>';
+    } else {
+      cargBox.innerHTML = cargas
+        .map((c) => {
+          const origBadge =
+            c.origen === 'DIRECTO'
+              ? '<span class="badge badge-info">Directo</span>'
+              : c.tipo_camion === 'TERCERO'
+              ? '<span class="badge badge-warn">Tercero</span>'
+              : '<span class="badge badge-ok">Estanque</span>';
+          return `
+            <div class="fuel-hist-row">
+              <div class="fuel-hist-top">
+                <div>
+                  <b>${escapeHtml(c.camion)}</b> · <b>${formatLiters(c.litros)}</b>
+                  <span class="small muted">(${escapeHtml(c.fecha)})</span>
+                </div>
+                <div style="display:flex; align-items:center; gap:6px;">
+                  ${origBadge}
+                  ${c.origen !== 'DIRECTO' ? `<button class="btn btn-sm btn-outline" onclick="deleteFuelLoadUI('${escapeHtml(c.id)}')">🗑️</button>` : ''}
+                </div>
+              </div>
+              ${(c.chofer_tercero || c.nota) ? `<div class="small muted" style="margin-top:4px;">${escapeHtml([c.chofer_tercero, c.nota].filter(Boolean).join(' · '))}</div>` : ''}
+            </div>
+          `;
+        })
+        .join('');
+    }
   }
 }

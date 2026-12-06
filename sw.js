@@ -1,4 +1,4 @@
-const CACHE_NAME = 'guias-stp-v10';
+const CACHE_NAME = 'guias-stp-v11';
 const ASSETS = [
   './',
   './index.html',
