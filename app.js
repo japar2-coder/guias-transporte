@@ -2458,13 +2458,15 @@ function renderInvoicedHistory() {
     return hay.includes(q);
   });
 
-  // Al ver impagas o urgentes, ordenar por vencimiento más urgente primero
+  // Ordenar por N° de Factura: en impagas/urgentes ascendente (más antiguas/vencidas arriba); en historial general descendente (más recientes arriba)
+  const parseInvNum = (g) => {
+    const n = parseInt(String(g.numero_factura || '').replace(/[^\d]/g, ''), 10);
+    return isNaN(n) ? 0 : n;
+  };
   if (paidFilter === 'URGENT' || paidFilter === 'UNPAID') {
-    filtered.sort((a, b) => {
-      const da = a.dias_para_vencer !== null && a.dias_para_vencer !== undefined ? a.dias_para_vencer : 9999;
-      const db = b.dias_para_vencer !== null && b.dias_para_vencer !== undefined ? b.dias_para_vencer : 9999;
-      return da - db;
-    });
+    filtered.sort((a, b) => parseInvNum(a) - parseInvNum(b));
+  } else {
+    filtered.sort((a, b) => parseInvNum(b) - parseInvNum(a));
   }
 
   if (!filtered.length) {
