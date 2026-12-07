@@ -309,9 +309,11 @@ function applyPermissionsUI() {
   // Navegación Módulo Viajes / Facturación
   const navBtnCap = document.querySelector('#nav-facturacion .nav-btn[data-tab="capturar"]');
   const navBtnFact = document.querySelector('#nav-facturacion .nav-btn[data-tab="facturar"]');
+  const navBtnPag = document.querySelector('#nav-facturacion .nav-btn[data-tab="pagos"]');
   const navBtnRep = document.querySelector('#nav-facturacion .nav-btn[data-tab="reparos"]');
   if (navBtnCap) navBtnCap.style.display = hasPerm('viajes_capturar') ? 'flex' : 'none';
   if (navBtnFact) navBtnFact.style.display = (hasPerm('viajes_ver') || hasPerm('viajes_editar') || admin) ? 'flex' : 'none';
+  if (navBtnPag) navBtnPag.style.display = (hasPerm('viajes_ver') || admin) ? 'flex' : 'none';
   if (navBtnRep) navBtnRep.style.display = (hasPerm('viajes_ver') || admin) ? 'flex' : 'none';
 
   const lblFact = document.getElementById('navLabelFacturar');
@@ -488,11 +490,11 @@ function switchTab(tabName) {
   const navComb = document.getElementById('nav-combustible');
   const navAj = document.getElementById('nav-ajustes');
 
-  if ((tabName === 'capturar' || tabName === 'facturar' || tabName === 'reparos') && state.currentModule !== 'facturacion') {
+  if ((tabName === 'capturar' || tabName === 'facturar' || tabName === 'pagos' || tabName === 'reparos') && state.currentModule !== 'facturacion') {
     state.currentModule = 'facturacion';
     document.getElementById('btnBackHome').style.display = 'inline-flex';
     document.getElementById('headerTitle').textContent = isAdmin() ? 'Registro y Facturación' : 'Viajes y Guías';
-    document.getElementById('headerSub').textContent = isAdmin() ? 'Guías · SII · Reparos' : 'Consulta · Guías';
+    document.getElementById('headerSub').textContent = isAdmin() ? 'Guías · SII · Pagos · Reparos' : 'Consulta · Guías';
     navFact.style.display = 'flex';
     navComb.style.display = 'none';
     if (navAj) navAj.style.display = 'none';
@@ -525,8 +527,12 @@ function switchTab(tabName) {
 
   if (tabName === 'facturar' && state.connected && state.pendingTrips.length === 0) {
     loadPendingTrips();
-  } else if (tabName === 'reparos' && state.connected && state.invoicedGroups.length === 0) {
-    loadInvoicedHistory();
+  } else if ((tabName === 'pagos' || tabName === 'reparos') && state.connected) {
+    if (state.invoicedGroups.length === 0) loadInvoicedHistory();
+    else {
+      renderPagosSection();
+      renderInvoicedHistory();
+    }
   } else if (tabName.startsWith('comb-') && state.connected && !state.fuel.dashboard) {
     loadFuelDashboard(false);
   } else if (tabName === 'comb-cargas') {
@@ -2225,13 +2231,14 @@ async function finalizeInvoice() {
   }
 }
 
-/* ========================= ETAPA 3: REPAROS Y NOTAS DE CRÉDITO ========================= */
+/* ========================= ETAPA 3: PAGOS Y REPAROS / NOTAS DE CRÉDITO ========================= */
 async function loadInvoicedHistory() {
-  showLoader('Cargando facturas emitidas e historial de reparos...');
+  showLoader('Cargando facturas emitidas e historial...');
   try {
-    const res = await apiCall('get_invoiced_history', { limit: 60 });
+    const res = await apiCall('get_invoiced_history', { limit: 120 });
     state.invoicedGroups = res.facturas || [];
     state.reparosLog = res.reparos || [];
+    renderPagosSection();
     renderInvoicedHistory();
     renderReparosLog();
   } catch (err) {
@@ -2239,6 +2246,25 @@ async function loadInvoicedHistory() {
   } finally {
     hideLoader();
   }
+}
+
+function onPagosFilterChange() {
+  const mEl = document.getElementById('pagosMonthFilter');
+  state.pagosFilterMonth = mEl ? mEl.value : 'ALL';
+  state.pagosLimit = 15;
+  renderPagosSection();
+}
+
+function togglePagosCard(key) {
+  if (!state.pagosExpanded) state.pagosExpanded = new Set();
+  if (state.pagosExpanded.has(key)) state.pagosExpanded.delete(key);
+  else state.pagosExpanded.add(key);
+  renderPagosSection();
+}
+
+function showMorePagos() {
+  state.pagosLimit = (state.pagosLimit || 15) + 15;
+  renderPagosSection();
 }
 
 function onInvFilterChange() {
@@ -2263,7 +2289,7 @@ function setInvPaidFilter(val) {
   const sel = document.getElementById('invPaidFilter');
   if (sel) {
     sel.value = val;
-    onInvFilterChange();
+    onPagosFilterChange();
   }
 }
 
@@ -2363,6 +2389,7 @@ async function toggleInvoicePaid(factNum, cliente, markPaid) {
     grp.viajes.forEach((v) => {
       v.flete_pagado = markPaid;
     });
+    renderPagosSection();
     renderInvoicedHistory();
     showToast(
       markPaid
@@ -2377,20 +2404,36 @@ async function toggleInvoicePaid(factNum, cliente, markPaid) {
   }
 }
 
-function renderInvoicedHistory() {
-  const container = document.getElementById('invoicedListContainer');
-  const q = (document.getElementById('searchInvoiceInput').value || '').trim().toLowerCase();
+function _parseInvNum(g) {
+  const n = parseInt(String(g.numero_factura || '').replace(/[^\d]/g, ''), 10);
+  return isNaN(n) ? 0 : n;
+}
 
-  // Poblar selector de meses de facturas emitidas
+function _buildStatusBadgeHtml(g) {
+  const d = g.dias_para_vencer;
+  if (g.pagada) return `<span class="badge badge-verde" style="margin-left:5px;">✅ Pagada</span>`;
+  if (d !== null && d !== undefined && d < 0) return `<span class="badge badge-rojo" style="margin-left:5px;">🔴 Vencida hace ${Math.abs(d)}d</span>`;
+  if (d !== null && d !== undefined && d === 0) return `<span class="badge badge-amarillo" style="margin-left:5px;">🟡 Vence HOY</span>`;
+  if (d !== null && d !== undefined && d <= 7) return `<span class="badge badge-amarillo" style="margin-left:5px;">🟡 Vence en ${d}d</span>`;
+  if (d !== null && d !== undefined) return `<span class="badge badge-info" style="margin-left:5px;">⏳ Faltan ${d}d</span>`;
+  return `<span class="badge badge-amarillo" style="margin-left:5px;">⏳ Impaga</span>`;
+}
+
+function renderPagosSection() {
+  const container = document.getElementById('pagosListContainer');
+  if (!container) return;
+  const q = (document.getElementById('searchPagosInput')?.value || '').trim().toLowerCase();
+
+  // Poblar selector de meses en Pagos
   const monthsSet = new Set();
   state.invoicedGroups.forEach((g) => {
     const ym = String(g.fecha_factura || '').slice(0, 7);
     if (/^\d{4}-\d{2}$/.test(ym)) monthsSet.add(ym);
   });
-  const mSel = document.getElementById('invMonthFilter');
+  const mSel = document.getElementById('pagosMonthFilter');
   if (mSel) {
     const months = Array.from(monthsSet).sort().reverse();
-    const curM = state.invFilterMonth || 'ALL';
+    const curM = state.pagosFilterMonth || 'ALL';
     mSel.innerHTML =
       `<option value="ALL" ${curM === 'ALL' ? 'selected' : ''}>Todos los meses</option>` +
       months
@@ -2398,7 +2441,7 @@ function renderInvoicedHistory() {
         .join('');
   }
 
-  // Renderizar barra resumen de Cobranzas (solo sobre impagas)
+  // Barra resumen de Cobranzas (sobre impagas)
   const sumBar = document.getElementById('cobranzaSummaryBar');
   if (sumBar) {
     let vencCnt = 0, vencSum = 0;
@@ -2435,10 +2478,10 @@ function renderInvoicedHistory() {
     `;
   }
 
-  const paidFilter = document.getElementById('invPaidFilter')?.value || 'ALL';
+  const paidFilter = document.getElementById('invPaidFilter')?.value || 'UNPAID';
   const filtered = state.invoicedGroups.filter((g) => {
     const ym = String(g.fecha_factura || '').slice(0, 7);
-    if (state.invFilterMonth && state.invFilterMonth !== 'ALL' && ym !== state.invFilterMonth) return false;
+    if (state.pagosFilterMonth && state.pagosFilterMonth !== 'ALL' && ym !== state.pagosFilterMonth) return false;
     if (paidFilter === 'URGENT') {
       if (g.pagada) return false;
       if (g.dias_para_vencer === null || g.dias_para_vencer === undefined || g.dias_para_vencer > 7) return false;
@@ -2458,65 +2501,44 @@ function renderInvoicedHistory() {
     return hay.includes(q);
   });
 
-  // Ordenar por N° de Factura: en impagas/urgentes ascendente (más antiguas/vencidas arriba); en historial general descendente (más recientes arriba)
-  const parseInvNum = (g) => {
-    const n = parseInt(String(g.numero_factura || '').replace(/[^\d]/g, ''), 10);
-    return isNaN(n) ? 0 : n;
-  };
   if (paidFilter === 'URGENT' || paidFilter === 'UNPAID') {
-    filtered.sort((a, b) => parseInvNum(a) - parseInvNum(b));
+    filtered.sort((a, b) => _parseInvNum(a) - _parseInvNum(b));
   } else {
-    filtered.sort((a, b) => parseInvNum(b) - parseInvNum(a));
+    filtered.sort((a, b) => _parseInvNum(b) - _parseInvNum(a));
   }
 
   if (!filtered.length) {
-    container.innerHTML = '<p class="muted">No se encontraron facturas emitidas con ese filtro.</p>';
+    container.innerHTML = '<p class="muted">No hay facturas para mostrar con ese filtro.</p>';
     return;
   }
 
-  const visible = filtered.slice(0, state.invLimit || 10);
+  const limit = state.pagosLimit || 15;
+  const visible = filtered.slice(0, limit);
   const remaining = filtered.length - visible.length;
+  if (!state.pagosExpanded) state.pagosExpanded = new Set();
 
   container.innerHTML =
     visible
       .map((g) => {
         const key = `${g.numero_factura}|${g.cliente}`;
         const keyEsc = escapeHtml(key).replace(/'/g, '&#39;');
-        const isOpen = state.invExpanded.has(key);
+        const isOpen = state.pagosExpanded.has(key);
         const totalIva = g.total_iva || Math.round((Number(g.total_neto) || 0) * 1.19);
-        const d = g.dias_para_vencer;
-
-        let statusBadge = '';
-        if (g.pagada) {
-          statusBadge = `<span class="badge badge-verde" style="margin-left:5px;">✅ Pagada</span>`;
-        } else if (d !== null && d !== undefined && d < 0) {
-          statusBadge = `<span class="badge badge-rojo" style="margin-left:5px;">🔴 Vencida hace ${Math.abs(d)}d</span>`;
-        } else if (d !== null && d !== undefined && d === 0) {
-          statusBadge = `<span class="badge badge-amarillo" style="margin-left:5px;">🟡 Vence HOY</span>`;
-        } else if (d !== null && d !== undefined && d <= 7) {
-          statusBadge = `<span class="badge badge-amarillo" style="margin-left:5px;">🟡 Vence en ${d}d</span>`;
-        } else if (d !== null && d !== undefined) {
-          statusBadge = `<span class="badge badge-info" style="margin-left:5px;">⏳ Faltan ${d}d</span>`;
-        } else {
-          statusBadge = `<span class="badge badge-amarillo" style="margin-left:5px;">⏳ Impaga</span>`;
-        }
-
+        const statusBadge = _buildStatusBadgeHtml(g);
         const paidBtn = g.pagada
           ? `<button class="btn btn-sm btn-outline" onclick="toggleInvoicePaid('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}', false)">↩️ Marcar Impaga</button>`
           : `<button class="btn btn-sm btn-success" onclick="toggleInvoicePaid('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}', true)">💰 Marcar Pagada</button>`;
-
         const reminderBtns = !g.pagada
           ? `<button class="btn btn-sm btn-outline" onclick="createInvoiceReminderDraft('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}')">✉️ Recordatorio Gmail</button>
              <button class="btn btn-sm btn-outline" onclick="copyInvoiceReminderWhatsapp('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}', this)">💬 Copiar WhatsApp</button>`
           : '';
-
         const vencTxt = g.fecha_vencimiento ? ` · Vence: ${_formatDateCl(g.fecha_vencimiento)}` : '';
         const notaTxt = g.nota_cobranza ? ` · 🏷️ ${escapeHtml(g.nota_cobranza)}` : '';
         const pagoTxt = g.pagada && g.fecha_pago ? ` · Pagada: ${_formatDateCl(g.fecha_pago)}` : '';
 
         return `
           <div class="fuel-hist-card ${isOpen ? 'open' : ''}">
-            <div class="fuel-hist-summary" onclick="toggleInvCard('${keyEsc}')">
+            <div class="fuel-hist-summary" onclick="togglePagosCard('${keyEsc}')">
               <div class="fuel-hist-top">
                 <div>
                   <span class="fuel-hist-chev">▸</span>
@@ -2539,8 +2561,101 @@ function renderInvoicedHistory() {
                   ? `<div class="fuel-hist-actions">
                       ${paidBtn}
                       ${reminderBtns}
+                    </div>`
+                  : ''
+              }
+            </div>
+          </div>
+        `;
+      })
+      .join('') +
+    (remaining > 0
+      ? `<button class="btn btn-sm btn-outline btn-block" style="margin-top:8px;" onclick="showMorePagos()">Mostrar más (${remaining} restantes)</button>`
+      : '');
+}
+
+function renderInvoicedHistory() {
+  const container = document.getElementById('invoicedListContainer');
+  if (!container) return;
+  const q = (document.getElementById('searchInvoiceInput')?.value || '').trim().toLowerCase();
+
+  const monthsSet = new Set();
+  state.invoicedGroups.forEach((g) => {
+    const ym = String(g.fecha_factura || '').slice(0, 7);
+    if (/^\d{4}-\d{2}$/.test(ym)) monthsSet.add(ym);
+  });
+  const mSel = document.getElementById('invMonthFilter');
+  if (mSel) {
+    const months = Array.from(monthsSet).sort().reverse();
+    const curM = state.invFilterMonth || 'ALL';
+    mSel.innerHTML =
+      `<option value="ALL" ${curM === 'ALL' ? 'selected' : ''}>Todos los meses</option>` +
+      months
+        .map((m) => `<option value="${escapeHtml(m)}" ${curM === m ? 'selected' : ''}>${escapeHtml(_formatMonthLabel(m))}</option>`)
+        .join('');
+  }
+
+  const filtered = state.invoicedGroups.filter((g) => {
+    const ym = String(g.fecha_factura || '').slice(0, 7);
+    if (state.invFilterMonth && state.invFilterMonth !== 'ALL' && ym !== state.invFilterMonth) return false;
+    if (!q) return true;
+    const hay = [
+      g.numero_factura,
+      g.cliente,
+      g.fecha_factura,
+      ...(g.viajes || []).map((v) => `${v.numero_guia} ${v.contenedor}`)
+    ]
+      .join(' ')
+      .toLowerCase();
+    return hay.includes(q);
+  });
+
+  filtered.sort((a, b) => _parseInvNum(b) - _parseInvNum(a));
+
+  if (!filtered.length) {
+    container.innerHTML = '<p class="muted">No se encontraron facturas emitidas con ese filtro.</p>';
+    return;
+  }
+
+  const visible = filtered.slice(0, state.invLimit || 10);
+  const remaining = filtered.length - visible.length;
+
+  container.innerHTML =
+    visible
+      .map((g) => {
+        const key = `${g.numero_factura}|${g.cliente}`;
+        const keyEsc = escapeHtml(key).replace(/'/g, '&#39;');
+        const isOpen = state.invExpanded.has(key);
+        const totalIva = g.total_iva || Math.round((Number(g.total_neto) || 0) * 1.19);
+        const statusBadge = g.pagada
+          ? `<span class="badge badge-verde" style="margin-left:5px;">✅ Pagada</span>`
+          : `<span class="badge badge-amarillo" style="margin-left:5px;">⏳ Impaga</span>`;
+
+        return `
+          <div class="fuel-hist-card ${isOpen ? 'open' : ''}">
+            <div class="fuel-hist-summary" onclick="toggleInvCard('${keyEsc}')">
+              <div class="fuel-hist-top">
+                <div>
+                  <span class="fuel-hist-chev">▸</span>
+                  <b>Fact ${escapeHtml(g.numero_factura)}</b> · <b>${escapeHtml(g.cliente)}</b>
+                  <span class="badge badge-info" style="margin-left:5px;">${g.viajes.length} viaje(s)</span>
+                  ${statusBadge}
+                </div>
+                <span class="money">${formatCLP(totalIva)}</span>
+              </div>
+              <div class="small muted" style="margin-top:2px; padding-left:18px;">
+                Fecha Fact: ${_formatDateCl(g.fecha_factura)} · Neto: ${formatCLP(g.total_neto)}
+              </div>
+            </div>
+            <div class="fuel-hist-details" style="padding-top:8px;">
+              <div class="small muted">
+                Guías: ${g.viajes.map((v) => escapeHtml(v.numero_guia || 'S/N')).join(', ')}
+              </div>
+              ${
+                isAdmin()
+                  ? `<div class="fuel-hist-actions">
                       <button class="btn btn-sm btn-warning" onclick="openReparoModal('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}')">
-                        🛠️ Reparo / NC
+                        🛠️ Reparo / Nota de Crédito
                       </button>
                     </div>`
                   : ''

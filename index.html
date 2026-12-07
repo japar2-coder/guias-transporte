@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=24" />
+  <link rel="stylesheet" href="./styles.css?v=25" />
 </head>
 <body>
   <header class="app-header">
@@ -217,7 +217,34 @@
       <div id="stage2Success" class="success-box" style="display:none;"></div>
     </section>
 
-    <!-- ==================== TAB 3: REPAROS Y NC ==================== -->
+    <!-- ==================== TAB 3: PAGOS Y COBRANZAS ==================== -->
+    <section id="tab-pagos" class="tab-panel">
+      <div class="card">
+        <div class="card-title">
+          <span>Pagos y Vencimientos de Facturas</span>
+          <button class="btn btn-sm btn-outline" onclick="loadInvoicedHistory()">🔄 Actualizar</button>
+        </div>
+        <p class="muted" style="margin:0 0 10px;">
+          Controla facturas vencidas o próximas a vencer (+30 días), envía recordatorios y marca como pagadas (Col K).
+        </p>
+        <div id="cobranzaSummaryBar" class="cob-summary-grid" style="margin-bottom:10px;"></div>
+        <div class="fuel-filter-row" style="margin-bottom:10px;">
+          <select id="pagosMonthFilter" onchange="onPagosFilterChange()"></select>
+          <select id="invPaidFilter" onchange="onPagosFilterChange()">
+            <option value="UNPAID">⏳ Todas las Impagas</option>
+            <option value="URGENT">🔴 Vencidas y por vencer (≤7d)</option>
+            <option value="ALL">Todas (Pagadas e Impagas)</option>
+            <option value="PAID">✅ Solo Pagadas</option>
+          </select>
+          <input id="searchPagosInput" type="text" placeholder="Buscar por N° Factura, cliente, nota o guía..." oninput="onPagosFilterChange()" />
+        </div>
+        <div id="pagosListContainer">
+          <p class="muted">Presiona "Actualizar" para cargar las facturas.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 4: REPAROS Y NC ==================== -->
     <section id="tab-reparos" class="tab-panel">
       <div class="card">
         <div class="card-title">
@@ -227,15 +254,8 @@
         <p id="reparosCardDesc" class="muted" style="margin:0 0 10px;">
           Si hubo un error de valor, datos o necesitas emitir una Nota de Crédito, busca la factura aquí y registra el reparo.
         </p>
-        <div id="cobranzaSummaryBar" class="cob-summary-grid" style="margin-bottom:10px;"></div>
         <div class="fuel-filter-row" style="margin-bottom:10px;">
           <select id="invMonthFilter" onchange="onInvFilterChange()"></select>
-          <select id="invPaidFilter" onchange="onInvFilterChange()">
-            <option value="ALL">Todas (Pagadas e Impagas)</option>
-            <option value="URGENT">🔴 Vencidas y por vencer (≤7d)</option>
-            <option value="UNPAID">⏳ Todas las Impagas</option>
-            <option value="PAID">✅ Solo Pagadas</option>
-          </select>
           <input id="searchInvoiceInput" type="text" placeholder="Buscar por N° Factura, cliente, guía o contenedor..." oninput="onInvFilterChange()" />
         </div>
         <div id="invoicedListContainer">
@@ -585,6 +605,10 @@
       <span class="ico">🧾</span>
       <span id="navLabelFacturar">Facturar</span>
     </button>
+    <button class="nav-btn" data-tab="pagos" onclick="switchTab('pagos')">
+      <span class="ico">💰</span>
+      <span>Pagos</span>
+    </button>
     <button class="nav-btn" data-tab="reparos" onclick="switchTab('reparos')">
       <span class="ico">🛠️</span>
       <span id="navLabelReparos">Reparos/NC</span>
@@ -917,6 +941,6 @@
   </div>
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=24"></script>
+  <script src="./app.js?v=25"></script>
 </body>
 </html>
