@@ -4864,9 +4864,11 @@ function renderMaintTruckSummary() {
     .map((t) => {
       const oilCls = t.estado_aceite === 'ROJO' ? 'rojo' : t.estado_aceite === 'AMARILLO' ? 'amarillo' : 'ok';
       const rellCls = t.estado_relleno === 'ROJO' ? 'rojo' : t.estado_relleno === 'AMARILLO' ? 'amarillo' : 'ok';
-      const oilSub = t.viajes_restantes <= 0
+      const oilSub = t.estado_aceite === 'SIN_BASE'
+        ? 'Sin fecha de cambio registrada (toca ⚖️ Base aceite)'
+        : t.viajes_restantes <= 0
         ? `¡Cambio vencido! (+${Math.abs(t.viajes_restantes)} viajes)`
-        : `Faltan ${t.viajes_restantes} viajes (~${t.dias_estimados} días)`;
+        : `${t.viajes_desde_cambio} viajes desde cambio · faltan ${t.viajes_restantes} (~${t.dias_estimados} días)`;
 
       // Stock destacado de aceite de esta patente
       const oilStocks = (dash.stock || []).filter(
@@ -5730,7 +5732,7 @@ function renderMaintOilOverview() {
             <div class="maint-progress-fill ${oilCls}" style="width:${t.pct_aceite}%;"></div>
           </div>
           <div class="small muted" style="display:flex; justify-content:space-between; gap:6px;">
-            <span>${t.viajes_restantes <= 0 ? '⚠️ Toca cambio de aceite' : `Faltan ${t.viajes_restantes} viajes (~${t.dias_estimados} días)`}</span>
+            <span>${t.estado_aceite === 'SIN_BASE' ? 'Sin fecha base de cambio' : t.viajes_restantes <= 0 ? '⚠️ Toca cambio de aceite' : `${t.viajes_desde_cambio} viajes desde cambio · faltan ${t.viajes_restantes} (~${t.dias_estimados} días)`}</span>
             <span>Ritmo: ${t.ritmo_diario} v/día</span>
           </div>
         </div>
