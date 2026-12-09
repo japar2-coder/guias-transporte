@@ -718,9 +718,13 @@ function renderClientConfigs() {
               <label>Nombre en archivo PDF</label>
               <input type="text" value="${escapeHtml(c.nombre_archivo)}" onchange="state.catalog.client_configs[${idx}].nombre_archivo = this.value.trim()" />
             </div>
-            <div class="field full">
-              <label>RUT Facturación SII (ej. 76.346.702-3)</label>
+            <div class="field">
+              <label>RUT Facturación SII</label>
               <input type="text" placeholder="Ej. 76.346.702-3" value="${escapeHtml(c.rut || '')}" onchange="state.catalog.client_configs[${idx}].rut = this.value.trim()" />
+            </div>
+            <div class="field">
+              <label>Plazo Pago (días)</label>
+              <input type="number" min="1" max="180" value="${Number(c.plazo_dias) || 30}" onchange="state.catalog.client_configs[${idx}].plazo_dias = Math.max(1, parseInt(this.value, 10) || 30)" />
             </div>
             <div class="field full">
               <label>Correos Para (separados por coma)</label>
@@ -2354,6 +2358,44 @@ async function createInvoiceReminderDraft(factNum, cliente) {
   }
 }
 
+async function editInvoicePaymentDays(factNum, cliente) {
+  const grp = state.invoicedGroups.find(
+    (g) => String(g.numero_factura) === String(factNum) && String(g.cliente) === String(cliente)
+  );
+  if (!grp) return;
+  const currentDays = grp.plazo_dias || 30;
+  const raw = prompt(
+    `Plazo de pago (días) para Factura N° ${factNum} de ${cliente}:\n\n• Escribe los días (ej. 5, 15, 20, 30, 45)\n• Escribe 0 para volver al plazo habitual del cliente.`,
+    String(currentDays)
+  );
+  if (raw === null) return;
+  const days = parseInt(String(raw).trim(), 10);
+  if (isNaN(days) || days < 0 || days > 365) {
+    showToast('Ingresa un número de días válido (0 a 365).', 'err');
+    return;
+  }
+
+  showLoader('Actualizando plazo de pago...');
+  try {
+    const res = await apiCall('set_invoice_payment_days', {
+      numero_factura: grp.numero_factura,
+      cliente: grp.cliente,
+      plazo_dias: days,
+      fecha_factura: grp.fecha_factura || ''
+    });
+    grp.plazo_dias = res.plazo_dias;
+    grp.plazo_personalizado = Boolean(res.plazo_personalizado);
+    grp.fecha_vencimiento = res.fecha_vencimiento || grp.fecha_vencimiento;
+    grp.dias_para_vencer = res.dias_para_vencer;
+    renderPagosSection();
+    showToast(`📅 Factura ${factNum}: plazo actualizado a ${res.plazo_dias} días (vence ${_formatDateCl(res.fecha_vencimiento)}).`, 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
 async function toggleInvoicePaid(factNum, cliente, markPaid) {
   const grp = state.invoicedGroups.find(
     (g) => String(g.numero_factura) === String(factNum) && String(g.cliente) === String(cliente)
@@ -2529,10 +2571,11 @@ function renderPagosSection() {
           ? `<button class="btn btn-sm btn-outline" onclick="toggleInvoicePaid('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}', false)">↩️ Marcar Impaga</button>`
           : `<button class="btn btn-sm btn-success" onclick="toggleInvoicePaid('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}', true)">💰 Marcar Pagada</button>`;
         const reminderBtns = !g.pagada
-          ? `<button class="btn btn-sm btn-outline" onclick="createInvoiceReminderDraft('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}')">✉️ Recordatorio Gmail</button>
+          ? `<button class="btn btn-sm btn-outline" onclick="editInvoicePaymentDays('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}')">📅 Plazo (${g.plazo_dias || 30}d)</button>
+             <button class="btn btn-sm btn-outline" onclick="createInvoiceReminderDraft('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}')">✉️ Recordatorio Gmail</button>
              <button class="btn btn-sm btn-outline" onclick="copyInvoiceReminderWhatsapp('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}', this)">💬 Copiar WhatsApp</button>`
           : '';
-        const vencTxt = g.fecha_vencimiento ? ` · Vence: ${_formatDateCl(g.fecha_vencimiento)}` : '';
+        const vencTxt = g.fecha_vencimiento ? ` · Vence: ${_formatDateCl(g.fecha_vencimiento)} (${g.plazo_dias || 30}d)` : '';
         const notaTxt = g.nota_cobranza ? ` · 🏷️ ${escapeHtml(g.nota_cobranza)}` : '';
         const pagoTxt = g.pagada && g.fecha_pago ? ` · Pagada: ${_formatDateCl(g.fecha_pago)}` : '';
 
