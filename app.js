@@ -462,7 +462,7 @@ function openModule(mod) {
   } else if (mod === 'combustible') {
     backBtn.style.display = 'inline-flex';
     titleEl.textContent = 'Combustible';
-    subEl.textContent = 'Estanque 7.000 L · Flota';
+    subEl.textContent = 'Estanque 5.000 L · Flota';
     navComb.style.display = 'flex';
     switchTab(getDefaultTabForModule('combustible'));
     if (state.connected && !state.fuel.dashboard) {
@@ -503,7 +503,7 @@ function switchTab(tabName) {
     state.currentModule = 'combustible';
     document.getElementById('btnBackHome').style.display = 'inline-flex';
     document.getElementById('headerTitle').textContent = 'Combustible';
-    document.getElementById('headerSub').textContent = 'Estanque 7.000 L · Flota';
+    document.getElementById('headerSub').textContent = 'Estanque 5.000 L · Flota';
     navFact.style.display = 'none';
     navComb.style.display = 'flex';
     if (navAj) navAj.style.display = 'none';
@@ -3189,7 +3189,7 @@ function renderFuelPurchaseItems() {
             <div class="field">
               <label>Destino</label>
               <select onchange="state.fuel.purchaseItems[${idx}].destino = this.value">
-                <option value="ESTANQUE" ${it.destino !== 'DIRECTO' ? 'selected' : ''}>🛢️ A Estanque (7.000 L)</option>
+                <option value="ESTANQUE" ${it.destino !== 'DIRECTO' ? 'selected' : ''}>🛢️ A Estanque (5.000 L)</option>
                 <option value="DIRECTO" ${it.destino === 'DIRECTO' ? 'selected' : ''}>🚛 Directo a Camión</option>
               </select>
             </div>
@@ -3469,7 +3469,7 @@ function updateSelectedTruckStockHint() {
   if (isThird) {
     box.style.display = 'block';
     box.className = 'stock-hint-box';
-    box.innerHTML = 'ℹ️ Carga a <b>camión tercero</b>: se descontará del estanque de 7.000 L y quedará registrada aparte.';
+    box.innerHTML = 'ℹ️ Carga a <b>camión tercero</b>: se descontará del estanque de 5.000 L y quedará registrada aparte.';
     return;
   }
 
@@ -3586,7 +3586,7 @@ async function submitInitialBalance() {
       fecha_pago: todayIso(),
       estado_pago: 'PAGADO',
       precio_unitario: precio,
-      nota: 'Ajuste inicial de petróleo disponible en estanque 7.000 L',
+      nota: 'Ajuste inicial de petróleo disponible en estanque 5.000 L',
       items: [
         {
           camion,
@@ -3643,7 +3643,7 @@ function renderFuelDashboard() {
   if (!dash) return;
 
   // 1) Mini barra estanque en tab Cargas
-  const est = dash.estanque || { capacidad: 7000, stock_actual: 0, porcentaje: 0, ingresados: 0, salidos: 0 };
+  const est = dash.estanque || { capacidad: 5000, stock_actual: 0, porcentaje: 0, ingresados: 0, salidos: 0 };
   const miniEl = document.getElementById('miniTankStock');
   if (miniEl) {
     miniEl.textContent = `${formatLiters(est.stock_actual)} (${est.porcentaje}%)`;
@@ -3678,33 +3678,9 @@ function renderFuelDashboard() {
     `;
   }
 
-  // 3) Stock por camión en estanque
-  const stockGrid = document.getElementById('fuelTruckStockGrid');
-  if (stockGrid) {
-    const list = dash.stock_camiones || [];
-    if (!list.length) {
-      stockGrid.innerHTML = '<p class="muted">Sin camiones propios configurados.</p>';
-    } else {
-      stockGrid.innerHTML = list
-        .map((st) => {
-          const isNeg = st.saldo_estanque < 0;
-          const badgeTxt = isNeg
-            ? `Pasado en ${formatLiters(Math.abs(st.saldo_estanque))}`
-            : `Disponible: +${formatLiters(st.saldo_estanque)}`;
-          return `
-            <div class="truck-stock-card ${isNeg ? 'neg' : 'pos'}">
-              <div class="truck-plate">${escapeHtml(st.patente)}</div>
-              <div class="small muted" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(st.empresa || st.rut)}</div>
-              <div class="stock-pill ${isNeg ? 'neg' : 'pos'}">${badgeTxt}</div>
-              <div class="small muted" style="margin-top:6px;">
-                Compró: <b>${formatLiters(st.comprado_estanque)}</b> · Cargó: <b>${formatLiters(st.cargado_estanque)}</b>
-              </div>
-            </div>
-          `;
-        })
-        .join('');
-    }
-  }
+  // 3) Stock por camión en estanque (con filtro mes / semana / acumulado)
+  populateFuelStockPeriodSelect();
+  renderFuelTruckStock();
 
   // 4) Selector de meses
   const monthSel = document.getElementById('fuelMonthSelect');
@@ -4420,4 +4396,124 @@ async function saveUsersPermissions() {
   } finally {
     hideLoader();
   }
+}
+
+
+/* ---------- STOCK POR CAMIÓN CON SELECTOR MES / SEMANA ---------- */
+
+function _getWeekRangeIso(weeksAgo = 0) {
+  const now = new Date();
+  const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0);
+  const day = d.getDay(); // 0=Dom, 1=Lun...
+  const diffToMon = day === 0 ? -6 : 1 - day;
+  d.setDate(d.getDate() + diffToMon - weeksAgo * 7);
+  const start = new Date(d.getTime());
+  const end = new Date(d.getTime());
+  end.setDate(end.getDate() + 6);
+  const fmt = (dt) =>
+    `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  return { start: fmt(start), end: fmt(end) };
+}
+
+function populateFuelStockPeriodSelect() {
+  const sel = document.getElementById('fuelStockPeriodSelect');
+  const dash = state.fuel.dashboard;
+  if (!sel || !dash) return;
+
+  const prev = sel.value;
+  const curMonth = todayIso().slice(0, 7);
+  const months = dash.available_months || [curMonth];
+  const w0 = _getWeekRangeIso(0);
+  const w1 = _getWeekRangeIso(1);
+
+  const opts = [];
+  months.forEach((m) => {
+    opts.push(`<option value="${escapeHtml(m)}">Mes: ${escapeHtml(_formatMonthLabel(m))}</option>`);
+  });
+  opts.push(`<option value="THIS_WEEK">Esta semana (${w0.start.slice(5)} al ${w0.end.slice(5)})</option>`);
+  opts.push(`<option value="LAST_WEEK">Semana pasada (${w1.start.slice(5)} al ${w1.end.slice(5)})</option>`);
+  opts.push(`<option value="ALL">Todo el año (acumulado)</option>`);
+
+  sel.innerHTML = opts.join('');
+  if (prev && Array.from(sel.options).some((o) => o.value === prev)) {
+    sel.value = prev;
+  } else if (months.includes(curMonth)) {
+    sel.value = curMonth;
+  }
+}
+
+function renderFuelTruckStock() {
+  const stockGrid = document.getElementById('fuelTruckStockGrid');
+  const dash = state.fuel.dashboard;
+  if (!stockGrid || !dash) return;
+
+  const list = dash.stock_camiones || [];
+  if (!list.length) {
+    stockGrid.innerHTML = '<p class="muted">Sin camiones propios configurados.</p>';
+    return;
+  }
+
+  const period = document.getElementById('fuelStockPeriodSelect')?.value || 'ALL';
+  const w0 = _getWeekRangeIso(0);
+  const w1 = _getWeekRangeIso(1);
+
+  const inPeriod = (isoDate) => {
+    const s = String(isoDate || '').slice(0, 10);
+    if (!s) return false;
+    if (period === 'ALL') return true;
+    if (period === 'THIS_WEEK') return s >= w0.start && s <= w0.end;
+    if (period === 'LAST_WEEK') return s >= w1.start && s <= w1.end;
+    return s.slice(0, 7) === period;
+  };
+
+  const periodLabel =
+    period === 'ALL'
+      ? 'Acumulado'
+      : period === 'THIS_WEEK'
+      ? 'Esta semana'
+      : period === 'LAST_WEEK'
+      ? 'Semana pasada'
+      : _formatMonthLabel(period);
+
+  const compByTruck = {};
+  const cargByTruck = {};
+
+  if (period === 'ALL') {
+    list.forEach((st) => {
+      compByTruck[st.patente] = st.comprado_estanque;
+      cargByTruck[st.patente] = st.cargado_estanque;
+    });
+  } else {
+    (dash.compras || []).forEach((c) => {
+      if (c.destino !== 'ESTANQUE' || !c.camion || !inPeriod(c.fecha)) return;
+      compByTruck[c.camion] = (compByTruck[c.camion] || 0) + (Number(c.litros) || 0);
+    });
+    (dash.cargas || []).forEach((c) => {
+      if (c.origen !== 'ESTANQUE' || c.tipo_camion !== 'PROPIO' || !c.camion || !inPeriod(c.fecha)) return;
+      cargByTruck[c.camion] = (cargByTruck[c.camion] || 0) + (Number(c.litros) || 0);
+    });
+  }
+
+  stockGrid.innerHTML = list
+    .map((st) => {
+      const isNeg = st.saldo_estanque < 0;
+      const badgeTxt = isNeg
+        ? `Pasado en ${formatLiters(Math.abs(st.saldo_estanque))}`
+        : `Disponible: +${formatLiters(st.saldo_estanque)}`;
+      const compP = Math.round((compByTruck[st.patente] || 0) * 10) / 10;
+      const cargP = Math.round((cargByTruck[st.patente] || 0) * 10) / 10;
+
+      return `
+        <div class="truck-stock-card ${isNeg ? 'neg' : 'pos'}">
+          <div class="truck-plate">${escapeHtml(st.patente)}</div>
+          <div class="small muted" style="white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(st.empresa || st.rut)}</div>
+          <div class="stock-pill ${isNeg ? 'neg' : 'pos'}">${badgeTxt}</div>
+          <div class="small muted" style="margin-top:6px;">
+            <span style="opacity:0.8;">${escapeHtml(periodLabel)}:</span><br/>
+            Compró: <b>${formatLiters(compP)}</b> · Cargó: <b>${formatLiters(cargP)}</b>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
 }

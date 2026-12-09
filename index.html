@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=26" />
+  <link rel="stylesheet" href="./styles.css?v=27" />
 </head>
 <body>
   <header class="app-header">
@@ -478,7 +478,7 @@
     <!-- ==================== MÓDULO 1: COMBUSTIBLE — CARGAS ==================== -->
     <section id="tab-comb-cargas" class="tab-panel">
       <div id="fuelCargasTankMini" class="tank-mini-bar">
-        <span>🛢️ Estanque 7.000 L: <b id="miniTankStock">—</b></span>
+        <span>🛢️ Estanque 5.000 L: <b id="miniTankStock">—</b></span>
         <button class="btn btn-sm btn-outline btn-init-bal" onclick="openInitialBalanceModal()">⚖️ Saldo inicial</button>
       </div>
 
@@ -560,7 +560,7 @@
     <section id="tab-comb-rendimiento" class="tab-panel">
       <div class="card">
         <div class="card-title">
-          <span>Estanque Propio (7.000 L)</span>
+          <span>Estanque Propio (5.000 L)</span>
           <button class="btn btn-sm btn-outline btn-init-bal" onclick="openInitialBalanceModal()">⚖️ Saldo inicial</button>
         </div>
         <div id="fuelTankGaugeBox">
@@ -571,7 +571,10 @@
       <div class="card">
         <div class="card-title">
           <span>Stock por Camión en Estanque</span>
-          <span class="small muted">Comprado − Cargado</span>
+          <span class="small muted">Saldo actual + período</span>
+        </div>
+        <div class="field" style="margin-bottom:10px;">
+          <select id="fuelStockPeriodSelect" onchange="renderFuelTruckStock()"></select>
         </div>
         <div id="fuelTruckStockGrid" class="truck-stock-grid">
           <p class="muted">Cargando saldos...</p>
@@ -835,7 +838,7 @@
   <div id="fuelInitialModal" class="modal-backdrop" onclick="closeModal('fuelInitialModal')">
     <div class="modal" onclick="event.stopPropagation()">
       <div class="modal-header">
-        <h3>Saldo Inicial en Estanque (7.000 L)</h3>
+        <h3>Saldo Inicial en Estanque (5.000 L)</h3>
         <button class="close-x" onclick="closeModal('fuelInitialModal')">&times;</button>
       </div>
       <p class="small muted" style="margin-top:0;">
@@ -941,6 +944,6 @@
   </div>
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=26"></script>
+  <script src="./app.js?v=27"></script>
 </body>
 </html>
