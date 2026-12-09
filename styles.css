@@ -307,8 +307,8 @@ html, body {
   letter-spacing: 0.02em;
 }
 
-.badge-verde { background: var(--green-bg); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.4); }
-.badge-amarillo { background: var(--yellow-bg); color: #fde047; border: 1px solid rgba(234, 179, 8, 0.45); }
+.badge-verde, .badge-ok { background: var(--green-bg); color: #86efac; border: 1px solid rgba(34, 197, 94, 0.4); }
+.badge-amarillo, .badge-warn { background: var(--yellow-bg); color: #fde047; border: 1px solid rgba(234, 179, 8, 0.45); }
 .badge-rojo { background: var(--red-bg); color: #fca5a5; border: 1px solid rgba(239, 68, 68, 0.45); }
 .badge-info { background: rgba(56, 189, 248, 0.14); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.35); }
 
@@ -1582,3 +1582,29 @@ textarea {
 .maint-kpi-box.rojo { border-color: rgba(239, 68, 68, 0.5); }
 .maint-kpi-box.amarillo { border-color: rgba(234, 179, 8, 0.48); }
 .maint-kpi-box.ok { border-color: rgba(34, 197, 94, 0.4); }
+
+.chip.chip-alert-amarillo {
+  border-color: rgba(234, 179, 8, 0.72);
+  background: rgba(234, 179, 8, 0.16);
+  color: #fde047;
+}
+
+.chip.chip-alert-amarillo.active {
+  background: #eab308;
+  border-color: #fde047;
+  color: #0f172a;
+  font-weight: 700;
+}
+
+.chip.chip-alert-rojo {
+  border-color: rgba(239, 68, 68, 0.78);
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+}
+
+.chip.chip-alert-rojo.active {
+  background: #ef4444;
+  border-color: #fca5a5;
+  color: #ffffff;
+  font-weight: 700;
+}

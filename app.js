@@ -1484,7 +1484,7 @@ function renderPendingSection() {
                 <span class="money">${formatCLP(t.valor_neto)}</span>
               </div>
               <div class="small muted" style="margin-top:3px;">
-                Fila ${t.row_num} · Viaje: ${escapeHtml(t.fecha_viaje || '-')} · Chofer: ${escapeHtml(t.chofer || '-')} · Camión: ${escapeHtml(t.camion || '-')}
+                Fila ${t.row_num} · Viaje: ${escapeHtml(_formatDateCl(t.fecha_viaje))} · Chofer: ${escapeHtml(t.chofer || '-')} · Camión: ${escapeHtml(t.camion || '-')}
                 ${t.nave ? ` · Nave: <b>${escapeHtml(t.nave)}</b>` : ''}
                 ${t.detalle_col_l ? ` · <b>${escapeHtml(t.detalle_col_l)}</b>` : ''}
                 ${t.detalle_col_j ? ` · [${escapeHtml(t.detalle_col_j)}]` : ''}
@@ -2830,7 +2830,7 @@ function renderReparosLog() {
                   <span class="fuel-hist-chev">▸</span>
                   <b>${escapeHtml(r.tipo)}</b> · Fact ${escapeHtml(r.numero_factura)} (${escapeHtml(r.cliente)})
                 </div>
-                <span class="small muted">${escapeHtml(r.fecha)}</span>
+                <span class="small muted">${escapeHtml(_formatDateCl(r.fecha))}</span>
               </div>
             </div>
             <div class="fuel-hist-details" style="padding-top:8px;">
@@ -3867,7 +3867,7 @@ function renderFuelDashboard() {
             <span class="badge badge-info">${formatLiters(t.litros)}</span>
           </div>
           <div class="small muted" style="margin-top:6px;">
-            ${t.cargas.map((c) => `${escapeHtml(c.fecha)} · <b>${escapeHtml(c.camion)}</b>${c.chofer ? ' (' + escapeHtml(c.chofer) + ')' : ''}: ${formatLiters(c.litros)}`).join('<br/>')}
+            ${t.cargas.map((c) => `${escapeHtml(_formatDateCl(c.fecha))} · <b>${escapeHtml(c.camion)}</b>${c.chofer ? ' (' + escapeHtml(c.chofer) + ')' : ''}: ${formatLiters(c.litros)}`).join('<br/>')}
           </div>
         </div>
       `;
@@ -4028,7 +4028,7 @@ function renderFuelComprasHistory() {
         const payBadge = allPaid
           ? `<span class="badge badge-ok">✅ Pagado</span>`
           : fechaPago
-          ? `<span class="badge badge-warn">⏳ ${escapeHtml(fechaPago)}</span>`
+          ? `<span class="badge badge-warn">⏳ ${escapeHtml(_formatDateCl(fechaPago))}</span>`
           : `<span class="badge badge-warn">⏳ Sin fecha</span>`;
 
         const docBtn = factUrl
@@ -4082,7 +4082,7 @@ function renderFuelComprasHistory() {
                 </div>
               </div>
               <div class="small muted" style="margin-top:3px; padding-left:18px; display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap;">
-                <span>${escapeHtml(first.fecha)} · ${escapeHtml(first.proveedor || 'Sin proveedor')}</span>
+                <span>${escapeHtml(_formatDateCl(first.fecha))} · ${escapeHtml(first.proveedor || 'Sin proveedor')}</span>
                 <b>${sumTot ? formatCLP(sumTot) : ''}</b>
               </div>
             </div>
@@ -4225,7 +4225,7 @@ function renderFuelCargasHistory() {
                 <div>
                   <span class="fuel-hist-chev">▸</span>
                   <b>${escapeHtml(c.camion)}</b> · <b>${formatLiters(c.litros)}</b>
-                  <span class="small muted">(${escapeHtml(c.fecha)})</span>
+                  <span class="small muted">(${escapeHtml(_formatDateCl(c.fecha))})</span>
                 </div>
                 ${origBadge}
               </div>
@@ -4583,8 +4583,8 @@ function populateFuelStockPeriodSelect() {
   months.forEach((m) => {
     opts.push(`<option value="${escapeHtml(m)}">Mes: ${escapeHtml(_formatMonthLabel(m))}</option>`);
   });
-  opts.push(`<option value="THIS_WEEK">Esta semana (${w0.start.slice(5)} al ${w0.end.slice(5)})</option>`);
-  opts.push(`<option value="LAST_WEEK">Semana pasada (${w1.start.slice(5)} al ${w1.end.slice(5)})</option>`);
+  opts.push(`<option value="THIS_WEEK">Esta semana (${_formatDateCl(w0.start)} al ${_formatDateCl(w0.end)})</option>`);
+  opts.push(`<option value="LAST_WEEK">Semana pasada (${_formatDateCl(w1.start)} al ${_formatDateCl(w1.end)})</option>`);
   opts.push(`<option value="ALL">Todo el año (acumulado)</option>`);
 
   sel.innerHTML = opts.join('');
@@ -4839,6 +4839,19 @@ function selectMaintTruckChip(pat) {
   renderMaintBitacoraHistory();
 }
 
+function _getTruckAlertLevel(pat, onlyTypes = null) {
+  const dash = state.maint.dashboard;
+  if (!dash) return '';
+  const alerts = (dash.alerts || []).filter((a) => {
+    if (a.camion !== pat) return false;
+    if (onlyTypes && !onlyTypes.includes(a.tipo)) return false;
+    return true;
+  });
+  if (alerts.some((a) => a.nivel === 'ROJO')) return 'ROJO';
+  if (alerts.some((a) => a.nivel === 'AMARILLO')) return 'AMARILLO';
+  return '';
+}
+
 function renderMaintTruckSummary() {
   const chipsEl = document.getElementById('mantTruckChips');
   const boxEl = document.getElementById('mantTruckSummaryBox');
@@ -4856,10 +4869,10 @@ function renderMaintTruckSummary() {
     `<button type="button" class="chip ${sel === 'ALL' ? 'active' : ''}" onclick="selectMaintTruckChip('ALL')">Todos (${trucks.length})</button>` +
     trucks
       .map((t) => {
-        const dot = t.estado_aceite === 'ROJO' || t.estado_relleno === 'ROJO'
-          ? '🔴 '
-          : (t.estado_aceite === 'AMARILLO' || t.estado_relleno === 'AMARILLO' || t.alertas_stock > 0 ? '🟡 ' : '');
-        return `<button type="button" class="chip ${sel === t.patente ? 'active' : ''}" onclick="selectMaintTruckChip('${escapeHtml(t.patente)}')">${dot}${escapeHtml(t.patente)}</button>`;
+        const lvl = _getTruckAlertLevel(t.patente);
+        const alertCls = lvl === 'ROJO' ? 'chip-alert-rojo' : lvl === 'AMARILLO' ? 'chip-alert-amarillo' : '';
+        const dot = lvl === 'ROJO' ? '🔴 ' : lvl === 'AMARILLO' ? '🟡 ' : '';
+        return `<button type="button" class="chip ${alertCls} ${sel === t.patente ? 'active' : ''}" onclick="selectMaintTruckChip('${escapeHtml(t.patente)}')">${dot}${escapeHtml(t.patente)}</button>`;
       })
       .join('');
 
@@ -4900,8 +4913,8 @@ function renderMaintTruckSummary() {
           truckDocs.map((d) => {
             const bCls = d.estado === 'ROJO' ? 'badge-rojo' : d.estado === 'AMARILLO' ? 'badge-amarillo' : 'badge-ok';
             const lbl = docShort[d.tipo_documento] || d.tipo_documento;
-            const vencShort = d.fecha_vencimiento ? d.fecha_vencimiento.slice(2) : '—';
-            return `<span class="badge ${bCls}">${escapeHtml(lbl)}: ${escapeHtml(vencShort)}</span>`;
+            const vencCl = d.fecha_vencimiento ? _formatDateCl(d.fecha_vencimiento) : '—';
+            return `<span class="badge ${bCls}">${escapeHtml(lbl)}: ${escapeHtml(vencCl)}</span>`;
           }).join('') +
           `</div>`
         : '';
@@ -4923,14 +4936,14 @@ function renderMaintTruckSummary() {
           </div>
           <div class="small muted" style="display:flex; justify-content:space-between; gap:6px;">
             <span>${escapeHtml(oilSub)}</span>
-            <span>${t.ultimo_cambio_fecha ? 'Último: ' + escapeHtml(t.ultimo_cambio_fecha) : 'Sin fecha base'}</span>
+            <span>${t.ultimo_cambio_fecha ? 'Último: ' + escapeHtml(_formatDateCl(t.ultimo_cambio_fecha)) : 'Sin fecha base'}</span>
           </div>
 
           <div class="maint-kpi-grid">
             <div class="maint-kpi-box ${rellCls}">
-              <div class="cob-kpi-lbl">Relleno mes actual</div>
+              <div class="cob-kpi-lbl">Relleno desde cambio</div>
               <div class="cob-kpi-val">${t.relleno_mes_actual} L / 20 L</div>
-              <div class="cob-kpi-sub">${t.estado_relleno === 'ROJO' ? '⚠️ Supera tope mensual' : 'Control mensual'}</div>
+              <div class="cob-kpi-sub">${t.estado_relleno === 'ROJO' ? '⚠️ Supera tope de 20 L' : 'Desde último cambio'}</div>
             </div>
             <div class="maint-kpi-box">
               <div class="cob-kpi-lbl">Gasto período</div>
@@ -5258,7 +5271,7 @@ function renderMaintBitacoraHistory() {
               <div class="fuel-hist-top">
                 <div style="min-width:0;">
                   <span class="fuel-hist-chev">▸</span>
-                  <b>${escapeHtml(b.camion)}</b> · <span class="small">${escapeHtml(b.fecha)}</span>
+                  <b>${escapeHtml(b.camion)}</b> · <span class="small">${escapeHtml(_formatDateCl(b.fecha))}</span>
                   <div style="font-size:13px; margin-top:2px;">${escapeHtml(b.trabajo_realizado)}</div>
                 </div>
                 <div style="text-align:right; flex-shrink:0;">
@@ -5661,7 +5674,7 @@ function renderMaintComprasHistory() {
                 <div style="min-width:0;">
                   <span class="fuel-hist-chev">▸</span>
                   <b>${escapeHtml(g.proveedor || 'Compra')}</b>
-                  <span class="small muted"> · ${escapeHtml(g.fecha)}</span>
+                  <span class="small muted"> · ${escapeHtml(_formatDateCl(g.fecha))}</span>
                   <div class="small muted">${escapeHtml(g.tipo_doc)}${g.numero_documento ? ' #' + escapeHtml(g.numero_documento) : ''} · ${g.items.length} ítem(s)</div>
                 </div>
                 <div style="text-align:right; flex-shrink:0;">
@@ -5786,7 +5799,12 @@ function renderMaintStockList() {
   if (chipsEl) {
     chipsEl.innerHTML =
       `<button type="button" class="chip ${sel === 'ALL' ? 'active' : ''}" onclick="selectMaintStockTruckChip('ALL')">Todas</button>` +
-      pats.map((p) => `<button type="button" class="chip ${sel === p ? 'active' : ''}" onclick="selectMaintStockTruckChip('${escapeHtml(p)}')">${escapeHtml(p)}</button>`).join('') +
+      pats.map((p) => {
+        const lvl = _getTruckAlertLevel(p, ['STOCK']);
+        const alertCls = lvl === 'ROJO' ? 'chip-alert-rojo' : lvl === 'AMARILLO' ? 'chip-alert-amarillo' : '';
+        const dot = lvl === 'ROJO' ? '🔴 ' : lvl === 'AMARILLO' ? '🟡 ' : '';
+        return `<button type="button" class="chip ${alertCls} ${sel === p ? 'active' : ''}" onclick="selectMaintStockTruckChip('${escapeHtml(p)}')">${dot}${escapeHtml(p)}</button>`;
+      }).join('') +
       `<button type="button" class="chip ${sel === 'GENERAL' ? 'active' : ''}" onclick="selectMaintStockTruckChip('GENERAL')">General</button>`;
   }
 
@@ -5973,7 +5991,12 @@ function renderMaintDocsLegalList() {
   if (chipsEl) {
     chipsEl.innerHTML =
       `<button type="button" class="chip ${sel === 'ALL' ? 'active' : ''}" onclick="selectMaintDocsTruckChip('ALL')">Todas</button>` +
-      pats.map((p) => `<button type="button" class="chip ${sel === p ? 'active' : ''}" onclick="selectMaintDocsTruckChip('${escapeHtml(p)}')">${escapeHtml(p)}</button>`).join('');
+      pats.map((p) => {
+        const lvl = _getTruckAlertLevel(p, ['DOCUMENTO']);
+        const alertCls = lvl === 'ROJO' ? 'chip-alert-rojo' : lvl === 'AMARILLO' ? 'chip-alert-amarillo' : '';
+        const dot = lvl === 'ROJO' ? '🔴 ' : lvl === 'AMARILLO' ? '🟡 ' : '';
+        return `<button type="button" class="chip ${alertCls} ${sel === p ? 'active' : ''}" onclick="selectMaintDocsTruckChip('${escapeHtml(p)}')">${dot}${escapeHtml(p)}</button>`;
+      }).join('');
   }
 
   if (!dash) {
@@ -6009,7 +6032,7 @@ function renderMaintDocsLegalList() {
               ${escapeHtml(lbl)} <span class="badge badge-info">${escapeHtml(d.camion)}</span>
             </div>
             <div class="small muted">
-              Vence: <b>${escapeHtml(d.fecha_vencimiento || '—')}</b>${d.entidad ? ' · ' + escapeHtml(d.entidad) : ''}
+              Vence: <b>${escapeHtml(_formatDateCl(d.fecha_vencimiento))}</b>${d.entidad ? ' · ' + escapeHtml(d.entidad) : ''}
             </div>
             <div class="small muted">
               ${d.numero_folio ? escapeHtml(d.numero_folio) : ''}${d.monto > 0 ? ' · ' + formatCLP(d.monto) : ''}
