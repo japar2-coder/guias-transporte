@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=30" />
+  <link rel="stylesheet" href="./styles.css?v=31" />
 </head>
 <body>
   <header class="app-header">
@@ -884,6 +884,17 @@
 
       <div class="card">
         <div class="card-title">
+          <span>Documentos Legales (Permiso · SOAP · Rev. Técnica)</span>
+          <button class="btn btn-sm btn-outline btn-mant-edit" onclick="openMaintDocLegalModal()">+ Agregar / Renovar</button>
+        </div>
+        <div id="mantDocsTruckChips" class="chips" style="margin-top:4px;"></div>
+        <div id="mantDocsLegalList">
+          <p class="muted">Cargando documentos legales...</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
           <span>Inventario / Stock por Patente</span>
           <button class="btn btn-sm btn-outline btn-mant-edit" onclick="openStockAdjustModal()">⚖️ Stock inicial / Ajuste</button>
         </div>
@@ -1361,6 +1372,64 @@
     </div>
   </div>
 
+  <!-- Modal: Renovar / Editar Documento Legal del Camión -->
+  <div id="maintDocLegalModal" class="modal-backdrop" onclick="closeModal('maintDocLegalModal')">
+    <div class="modal" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3>Documento Legal del Camión</h3>
+        <button class="close-x" onclick="closeModal('maintDocLegalModal')">&times;</button>
+      </div>
+      <input type="hidden" id="mdlId" />
+      <div class="form-grid">
+        <div class="field">
+          <label>Patente *</label>
+          <select id="mdlCamion"></select>
+        </div>
+        <div class="field">
+          <label>Tipo Documento *</label>
+          <select id="mdlTipo">
+            <option value="PERMISO_CIRCULACION">🏛️ Permiso de Circulación</option>
+            <option value="SOAP">🛡️ SOAP</option>
+            <option value="REVISION_TECNICA">🔍 Revisión Técnica</option>
+            <option value="GASES">💨 Certificado Gases</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Fecha Emisión</label>
+          <input id="mdlEmision" type="date" />
+        </div>
+        <div class="field">
+          <label>Fecha Vencimiento *</label>
+          <input id="mdlVencimiento" type="date" />
+        </div>
+        <div class="field full">
+          <label>Entidad / Municipalidad / Planta</label>
+          <input id="mdlEntidad" type="text" placeholder="Ej. Applus San Antonio / HDI Seguros" />
+        </div>
+        <div class="field">
+          <label>N° Folio / Póliza / Cert.</label>
+          <input id="mdlNumero" type="text" placeholder="Ej. Póliza 12510474" />
+        </div>
+        <div class="field">
+          <label>Monto Pagado ($)</label>
+          <input id="mdlMonto" type="number" inputmode="numeric" placeholder="Ej. 107474" />
+        </div>
+        <div class="field full">
+          <label>Nota (opcional)</label>
+          <input id="mdlNota" type="text" placeholder="Ej. Aprobado" />
+        </div>
+        <div class="field full">
+          <label>Subir PDF o Foto del documento (opcional — guarda en Drive)</label>
+          <input id="mdlFileInput" type="file" accept="application/pdf,image/*" />
+        </div>
+      </div>
+      <div class="btn-row" style="margin-top:14px;">
+        <button class="btn btn-primary" style="flex:1;" onclick="submitMaintDocLegal()">💾 Guardar Documento</button>
+        <button class="btn btn-outline" onclick="closeModal('maintDocLegalModal')">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Loader & Toast -->
   <div id="loaderOverlay" class="loader-overlay">
     <div class="spinner"></div>
@@ -1368,6 +1437,6 @@
   </div>
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=30"></script>
+  <script src="./app.js?v=31"></script>
 </body>
 </html>

@@ -58,6 +58,7 @@ const state = {
     dashboard: null,
     selectedTruck: 'ALL',
     stockTruck: 'ALL',
+    docsTruck: 'ALL',
     compTruck: 'ALL',
     docFile: null, // { name, base64, dataUrl, mimeType }
     logFile: null, // { name, base64, dataUrl, mimeType }
@@ -4739,6 +4740,13 @@ function populateMaintTruckSelects() {
     mobCam.innerHTML = optsOwn;
     if (prev && pats.includes(prev)) mobCam.value = prev;
   }
+
+  const mdlCam = document.getElementById('mdlCamion');
+  if (mdlCam) {
+    const prev = mdlCam.value;
+    mdlCam.innerHTML = optsOwn;
+    if (prev && pats.includes(prev)) mdlCam.value = prev;
+  }
 }
 
 async function loadMaintDashboard(showBusy = false) {
@@ -4756,6 +4764,7 @@ async function loadMaintDashboard(showBusy = false) {
     renderMaintComprasHistory();
     renderMaintAlerts();
     renderMaintOilOverview();
+    renderMaintDocsLegalList();
     renderMaintStockList();
     renderMaintLogStockItems();
     applyPermissionsUI();
@@ -4878,6 +4887,25 @@ function renderMaintTruckSummary() {
         ? oilStocks.map((s) => `${escapeHtml(s.insumo)}: <b>${s.stock_cant} ${escapeHtml(s.unidad.toLowerCase())}</b>`).join(' · ')
         : 'Sin aceite motor cargado en stock';
 
+      // Documentos legales de esta patente
+      const truckDocs = (dash.docs_legales || []).filter((d) => d.camion === t.patente);
+      const docShort = {
+        PERMISO_CIRCULACION: 'Permiso',
+        SOAP: 'SOAP',
+        REVISION_TECNICA: 'Rev. Téc',
+        GASES: 'Gases'
+      };
+      const docsHtml = truckDocs.length
+        ? `<div style="display:flex; flex-wrap:wrap; gap:5px; margin-top:8px;">` +
+          truckDocs.map((d) => {
+            const bCls = d.estado === 'ROJO' ? 'badge-rojo' : d.estado === 'AMARILLO' ? 'badge-amarillo' : 'badge-ok';
+            const lbl = docShort[d.tipo_documento] || d.tipo_documento;
+            const vencShort = d.fecha_vencimiento ? d.fecha_vencimiento.slice(2) : '—';
+            return `<span class="badge ${bCls}">${escapeHtml(lbl)}: ${escapeHtml(vencShort)}</span>`;
+          }).join('') +
+          `</div>`
+        : '';
+
       return `
         <div class="maint-item-box" style="margin-top:8px;">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
@@ -4914,6 +4942,7 @@ function renderMaintTruckSummary() {
           <div class="small muted" style="margin-top:8px;">
             📦 ${oilStockTxt}
           </div>
+          ${docsHtml}
         </div>
       `;
     })
@@ -5913,6 +5942,151 @@ async function submitMaintOilBaseline() {
     await loadMaintDashboard(false);
   } catch (err) {
     showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+
+/* ---------- DOCUMENTOS LEGALES DE FLOTA (PERMISO · SOAP · REV. TÉCNICA · GASES) ---------- */
+
+const MANT_DOC_LABELS = {
+  PERMISO_CIRCULACION: '🏛️ Permiso de Circulación',
+  SOAP: '🛡️ SOAP',
+  REVISION_TECNICA: '🔍 Revisión Técnica',
+  GASES: '💨 Certificado Gases'
+};
+
+function selectMaintDocsTruckChip(pat) {
+  state.maint.docsTruck = pat;
+  renderMaintDocsLegalList();
+}
+
+function renderMaintDocsLegalList() {
+  const chipsEl = document.getElementById('mantDocsTruckChips');
+  const listEl = document.getElementById('mantDocsLegalList');
+  const dash = state.maint.dashboard;
+  if (!listEl) return;
+
+  const pats = _getOwnPatentesList();
+  const sel = state.maint.docsTruck || 'ALL';
+  if (chipsEl) {
+    chipsEl.innerHTML =
+      `<button type="button" class="chip ${sel === 'ALL' ? 'active' : ''}" onclick="selectMaintDocsTruckChip('ALL')">Todas</button>` +
+      pats.map((p) => `<button type="button" class="chip ${sel === p ? 'active' : ''}" onclick="selectMaintDocsTruckChip('${escapeHtml(p)}')">${escapeHtml(p)}</button>`).join('');
+  }
+
+  if (!dash) {
+    listEl.innerHTML = '<p class="muted">Sin datos cargados.</p>';
+    return;
+  }
+
+  const docs = (dash.docs_legales || []).filter((d) => sel === 'ALL' || d.camion === sel);
+  if (!docs.length) {
+    listEl.innerHTML = '<p class="muted">No hay documentos legales registrados.</p>';
+    return;
+  }
+
+  const canEdit = hasPerm('mant_editar') || hasPerm('mant_registrar');
+  listEl.innerHTML = docs
+    .map((d) => {
+      const cls = d.estado === 'ROJO' ? 'rojo' : d.estado === 'AMARILLO' ? 'amarillo' : '';
+      const badgeCls = d.estado === 'ROJO' ? 'badge-rojo' : d.estado === 'AMARILLO' ? 'badge-amarillo' : 'badge-ok';
+      const lbl = MANT_DOC_LABELS[d.tipo_documento] || d.tipo_documento;
+      const statusTxt = d.dias_restantes === null
+        ? 'Sin vencimiento'
+        : d.dias_restantes < 0
+        ? `Vencido hace ${Math.abs(d.dias_restantes)} d`
+        : d.dias_restantes === 0
+        ? 'Vence hoy'
+        : `Vence en ${d.dias_restantes} d`;
+
+      const prefillArg = encodeURIComponent(JSON.stringify(d));
+      return `
+        <div class="maint-stock-row ${cls}">
+          <div style="min-width:0;">
+            <div style="font-weight:700; font-size:13.5px;">
+              ${escapeHtml(lbl)} <span class="badge badge-info">${escapeHtml(d.camion)}</span>
+            </div>
+            <div class="small muted">
+              Vence: <b>${escapeHtml(d.fecha_vencimiento || '—')}</b>${d.entidad ? ' · ' + escapeHtml(d.entidad) : ''}
+            </div>
+            <div class="small muted">
+              ${d.numero_folio ? escapeHtml(d.numero_folio) : ''}${d.monto > 0 ? ' · ' + formatCLP(d.monto) : ''}
+            </div>
+          </div>
+          <div style="text-align:right; flex-shrink:0;">
+            <span class="badge ${badgeCls}">${escapeHtml(statusTxt)}</span>
+            <div style="margin-top:4px; display:flex; gap:4px; justify-content:flex-end;">
+              ${d.link_drive ? `<a class="btn btn-sm btn-outline" href="${escapeHtml(d.link_drive)}" target="_blank" rel="noopener">📎</a>` : ''}
+              ${canEdit ? `<button type="button" class="btn btn-sm btn-outline" onclick="openMaintDocLegalModal(JSON.parse(decodeURIComponent('${prefillArg}')))">✏️</button>` : ''}
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function openMaintDocLegalModal(prefill = null) {
+  populateMaintTruckSelects();
+  document.getElementById('mdlId').value = prefill ? (prefill.id || '') : '';
+  document.getElementById('mdlCamion').value = prefill && prefill.camion ? prefill.camion : (state.maint.docsTruck !== 'ALL' ? state.maint.docsTruck : _getOwnPatentesList()[0]);
+  document.getElementById('mdlTipo').value = prefill && prefill.tipo_documento ? prefill.tipo_documento : 'REVISION_TECNICA';
+  document.getElementById('mdlEmision').value = prefill ? (prefill.fecha_emision || '') : todayIso();
+  document.getElementById('mdlVencimiento').value = prefill ? (prefill.fecha_vencimiento || '') : '';
+  document.getElementById('mdlEntidad').value = prefill ? (prefill.entidad || '') : '';
+  document.getElementById('mdlNumero').value = prefill ? (prefill.numero_folio || '') : '';
+  document.getElementById('mdlMonto').value = prefill && prefill.monto ? String(prefill.monto) : '';
+  document.getElementById('mdlNota').value = prefill ? (prefill.nota || '') : '';
+  const fInp = document.getElementById('mdlFileInput');
+  if (fInp) fInp.value = '';
+  document.getElementById('maintDocLegalModal').classList.add('open');
+}
+
+async function submitMaintDocLegal() {
+  const camion = document.getElementById('mdlCamion')?.value || '';
+  const tipo = document.getElementById('mdlTipo')?.value || '';
+  const venc = document.getElementById('mdlVencimiento')?.value || '';
+  if (!camion || !tipo || !venc) {
+    showToast('Completa Patente, Tipo y Fecha de Vencimiento.', 'err');
+    return;
+  }
+
+  let photoPayload = null;
+  const fInp = document.getElementById('mdlFileInput');
+  const file = fInp && fInp.files && fInp.files[0];
+
+  showLoader('Guardando documento legal...');
+  try {
+    if (file) {
+      const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+      if (isPdf) {
+        const base64 = await readFileAsBase64(file);
+        photoPayload = { name: file.name, base64, mimeType: 'application/pdf' };
+      } else {
+        const comp = await compressImage(file, 1800, 0.84);
+        photoPayload = { name: file.name, base64: comp.base64, mimeType: 'image/jpeg' };
+      }
+    }
+
+    await apiCall('save_maint_doc_legal', {
+      id: document.getElementById('mdlId')?.value || '',
+      camion,
+      tipo_documento: tipo,
+      fecha_emision: document.getElementById('mdlEmision')?.value || '',
+      fecha_vencimiento: venc,
+      entidad: (document.getElementById('mdlEntidad')?.value || '').trim(),
+      numero_folio: (document.getElementById('mdlNumero')?.value || '').trim(),
+      monto: Number(document.getElementById('mdlMonto')?.value) || 0,
+      nota: (document.getElementById('mdlNota')?.value || '').trim(),
+      photo: photoPayload
+    });
+    closeModal('maintDocLegalModal');
+    showToast(`✅ Documento guardado para ${camion}.`, 'ok');
+    await loadMaintDashboard(false);
+  } catch (err) {
+    showToast(err.message || 'Error al guardar documento.', 'err');
   } finally {
     hideLoader();
   }
