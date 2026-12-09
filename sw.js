@@ -1,9 +1,9 @@
-const CACHE_NAME = 'guias-stp-v28';
+const CACHE_NAME = 'guias-stp-v30';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=28',
-  './app.js?v=28',
+  './styles.css?v=30',
+  './app.js?v=30',
   './manifest.json',
   './icon.svg',
   './hero-trucks.jpg'

@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=28" />
+  <link rel="stylesheet" href="./styles.css?v=30" />
 </head>
 <body>
   <header class="app-header">
@@ -60,6 +60,15 @@
           <div class="tile-body">
             <div class="tile-title">Combustible y Rendimiento</div>
             <div class="tile-desc">Compras por RUT, cargas de estanque y litros por viaje</div>
+          </div>
+          <div class="tile-arrow">›</div>
+        </button>
+
+        <button id="tile-mantenciones" class="module-tile tile-emerald" onclick="openModule('mantenciones')">
+          <div class="tile-icon">🔧</div>
+          <div class="tile-body">
+            <div class="tile-title">Mantenciones e Insumos <span id="homeMaintAlertPill" class="badge badge-rojo" style="display:none; margin-left:6px; vertical-align:middle;"></span></div>
+            <div class="tile-desc">Bitácora por camión, compras con IA, stock y alertas</div>
           </div>
           <div class="tile-arrow">›</div>
         </button>
@@ -596,6 +605,294 @@
         <div id="fuelTercerosBox" style="margin-top:12px;"></div>
       </div>
     </section>
+
+    <!-- ==================== MÓDULO 2: MANTENCIONES — BITÁCORA ==================== -->
+    <section id="tab-mant-bitacora" class="tab-panel">
+      <div class="card">
+        <div class="card-title">
+          <span>Resumen por Patente</span>
+          <div style="display:flex; gap:6px;">
+            <button class="btn btn-sm btn-outline btn-mant-edit" onclick="openOilBaselineModal()">⚖️ Base aceite</button>
+            <button class="btn btn-sm btn-outline" onclick="loadMaintDashboard(true)">🔄</button>
+          </div>
+        </div>
+        <div id="mantTruckChips" class="chips" style="margin-top:4px;"></div>
+        <div id="mantTruckSummaryBox">
+          <p class="muted">Cargando resumen de flota...</p>
+        </div>
+      </div>
+
+      <div id="mantLogFormCard" class="card">
+        <div class="card-title">
+          <span>Registrar Trabajo / Mantención</span>
+        </div>
+        <div class="form-grid">
+          <div class="field">
+            <label>Fecha *</label>
+            <input id="mantLogFecha" type="date" />
+          </div>
+          <div class="field">
+            <label>Patente / Camión *</label>
+            <select id="mantLogCamion" onchange="onMantLogCamionChange()"></select>
+          </div>
+          <div class="field full">
+            <label>Tipo de Trabajo *</label>
+            <select id="mantLogTipo" onchange="onMantLogTipoChange()">
+              <option value="CAMBIO_ACEITE_MOTOR">🛢️ Cambio Aceite Motor (reinicia 60 viajes)</option>
+              <option value="CAMBIO_FILTROS">🔩 Cambio de Filtros</option>
+              <option value="RELLENO_ACEITE">💧 Relleno de Aceite</option>
+              <option value="ACEITE_CAJA_DIF">⚙️ Aceite Caja / Diferencial</option>
+              <option value="REPARACION">🔧 Reparación / Mecánica</option>
+              <option value="ENGRASE">🧴 Engrase</option>
+              <option value="NEUMATICOS">🛞 Neumáticos</option>
+              <option value="REVISION_TECNICA">📋 Revisión Técnica / Permisos</option>
+              <option value="OTRO">📝 Otro</option>
+            </select>
+          </div>
+          <div class="field full">
+            <label>Trabajo Realizado *</label>
+            <input id="mantLogTrabajo" type="text" placeholder="Ej. Cambio aceite motor 20W50 + filtro aceite y petróleo" />
+          </div>
+          <div class="field">
+            <label>Lugar / Taller</label>
+            <input id="mantLogLugar" type="text" placeholder="Ej. Patio, Taller Juan, En ruta" value="Patio" />
+          </div>
+          <div class="field" id="mantLogRellenoWrap" style="display:none;">
+            <label>Litros Rellenados *</label>
+            <input id="mantLogLitrosRelleno" type="number" step="0.5" inputmode="decimal" placeholder="Ej. 4" />
+            <div class="quick-liters">
+              <button type="button" class="chip" onclick="setQuickMaintRefill(2)">2 L</button>
+              <button type="button" class="chip" onclick="setQuickMaintRefill(4)">4 L</button>
+              <button type="button" class="chip" onclick="setQuickMaintRefill(5)">5 L</button>
+              <button type="button" class="chip" onclick="setQuickMaintRefill(10)">10 L</button>
+            </div>
+          </div>
+          <div class="field">
+            <label>Costo Taller / Mano de Obra ($)</label>
+            <input id="mantLogCosto" type="number" inputmode="numeric" placeholder="0 si se hizo en patio" />
+          </div>
+          <div class="field">
+            <label>Taller / Mecánico (opcional)</label>
+            <input id="mantLogProveedor" type="text" placeholder="Ej. Taller Don Pedro" />
+          </div>
+          <div class="field full">
+            <label>Nota (opcional)</label>
+            <input id="mantLogNota" type="text" placeholder="Observaciones adicionales..." />
+          </div>
+        </div>
+
+        <div class="card-title" style="margin-top:14px;">
+          <span>Insumos usados (descuenta del stock)</span>
+          <button type="button" class="btn btn-sm btn-outline" onclick="addMaintLogStockRow()">+ Del stock</button>
+        </div>
+        <div id="mantLogStockItems">
+          <p class="small muted" style="margin:0;">Opcional: toca <b>+ Del stock</b> para descontar bidones/filtros del inventario de esta patente.</p>
+        </div>
+
+        <div class="divider"></div>
+        <div class="small muted" style="margin-bottom:6px;">Respaldo opcional (boleta, factura taller, foto WSP o papel):</div>
+        <input id="mantLogCamera" type="file" accept="image/*" capture="environment" style="display:none" />
+        <input id="mantLogGallery" type="file" accept="image/*" style="display:none" />
+        <input id="mantLogPdf" type="file" accept="application/pdf" style="display:none" />
+        <div class="btn-row">
+          <button type="button" class="btn btn-sm btn-outline" onclick="document.getElementById('mantLogCamera').click()">📷 Foto</button>
+          <button type="button" class="btn btn-sm btn-outline" onclick="document.getElementById('mantLogGallery').click()">🖼️ Galería/WSP</button>
+          <button type="button" class="btn btn-sm btn-outline" onclick="document.getElementById('mantLogPdf').click()">📄 PDF</button>
+        </div>
+        <div id="mantLogFilePreview" style="margin-top:8px;"></div>
+
+        <button class="btn btn-success btn-block" style="margin-top:12px;" onclick="submitMaintLog()">
+          💾 Guardar en Bitácora
+        </button>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Historial de Mantenciones</span>
+          <button class="btn btn-sm btn-outline" onclick="loadMaintDashboard(true)">🔄 Actualizar</button>
+        </div>
+        <div class="fuel-filter-bar">
+          <div class="fuel-filter-row">
+            <select id="mantBitMonthFilter" onchange="renderMaintBitacoraHistory()"></select>
+            <select id="mantBitTipoFilter" onchange="renderMaintBitacoraHistory()">
+              <option value="ALL">Todos los tipos</option>
+              <option value="CAMBIO_ACEITE_MOTOR">Cambio Aceite Motor</option>
+              <option value="CAMBIO_FILTROS">Cambio de Filtros</option>
+              <option value="RELLENO_ACEITE">Relleno de Aceite</option>
+              <option value="ACEITE_CAJA_DIF">Aceite Caja / Dif.</option>
+              <option value="REPARACION">Reparación</option>
+              <option value="ENGRASE">Engrase</option>
+              <option value="NEUMATICOS">Neumáticos</option>
+              <option value="REVISION_TECNICA">Revisión Técnica</option>
+              <option value="OTRO">Otro</option>
+            </select>
+          </div>
+          <input id="mantBitSearch" type="text" placeholder="Buscar trabajo, taller, insumo..." oninput="renderMaintBitacoraHistory()" />
+        </div>
+        <div id="mantBitacoraHistory">
+          <p class="muted">Cargando historial...</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== MÓDULO 2: MANTENCIONES — COMPRAS / IA ==================== -->
+    <section id="tab-mant-compras" class="tab-panel">
+      <div id="mantPurchaseFormCard" class="card">
+        <div class="card-title">
+          <span>1. Subir Compra (Factura, Guía, WSP o Papel)</span>
+        </div>
+        <p class="muted" style="margin:0 0 10px;">
+          Sube una foto/PDF o pega un cobro de WhatsApp para que la <b>IA lea los insumos</b>, o ingrésalos manualmente abajo.
+        </p>
+
+        <input id="mantDocCamera" type="file" accept="image/*" capture="environment" style="display:none" />
+        <input id="mantDocGallery" type="file" accept="image/*" style="display:none" />
+        <input id="mantDocPdf" type="file" accept="application/pdf" style="display:none" />
+
+        <div class="capture-grid capture-grid-3">
+          <button type="button" class="btn btn-primary capture-btn" onclick="document.getElementById('mantDocCamera').click()">
+            <span class="icon">📷</span>
+            <span>Tomar Foto</span>
+          </button>
+          <button type="button" class="btn btn-outline capture-btn" onclick="document.getElementById('mantDocGallery').click()">
+            <span class="icon">🖼️</span>
+            <span>Galería / WSP</span>
+          </button>
+          <button type="button" class="btn btn-outline capture-btn" onclick="document.getElementById('mantDocPdf').click()">
+            <span class="icon">📄</span>
+            <span>PDF Factura</span>
+          </button>
+        </div>
+
+        <div id="mantDocPreview" style="margin-top:10px;"></div>
+
+        <div class="field" style="margin-top:10px;">
+          <label>O pega texto de WhatsApp / lista rápida (opcional)</label>
+          <textarea id="mantDocRawText" rows="2" placeholder="Ej. DKXP21: 2 bidones aceite motor 20W50 $96.000, 1 filtro aceite $18.000"></textarea>
+        </div>
+
+        <div class="btn-row" style="margin-top:10px;">
+          <button type="button" class="btn btn-primary" style="flex:1;" onclick="analyzeMaintDoc()">✨ Leer con IA</button>
+          <button type="button" class="btn btn-outline" onclick="clearMaintDocInput()">Limpiar</button>
+        </div>
+
+        <div class="divider"></div>
+        <div class="card-title"><span>2. Datos de la Compra</span></div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label>Fecha *</label>
+            <input id="mantCompFecha" type="date" />
+          </div>
+          <div class="field">
+            <label>Tipo Documento</label>
+            <select id="mantCompTipoDoc">
+              <option value="FACTURA">Factura</option>
+              <option value="GUIA">Guía de Despacho</option>
+              <option value="BOLETA">Boleta</option>
+              <option value="COBRO_WSP">Cobro WhatsApp</option>
+              <option value="NOTA_PAPEL">Nota Papel / Manual</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>N° Documento (opcional)</label>
+            <input id="mantCompNumDoc" type="text" placeholder="Ej. 45812" />
+          </div>
+          <div class="field">
+            <label>Proveedor / Tienda</label>
+            <input id="mantCompProveedor" type="text" placeholder="Ej. Lubricantes San Antonio" />
+          </div>
+          <div class="field">
+            <label>Patente por defecto</label>
+            <select id="mantCompCamionDefault" onchange="applyDefaultCamionToPurchaseItems()"></select>
+          </div>
+          <div class="field">
+            <label>Estado de Pago</label>
+            <select id="mantCompEstadoPago">
+              <option value="PAGADO">✅ Pagado</option>
+              <option value="PENDIENTE">⏳ Pendiente</option>
+            </select>
+          </div>
+          <div class="field full">
+            <label>Nota (opcional)</label>
+            <input id="mantCompNota" type="text" placeholder="Observaciones..." />
+          </div>
+        </div>
+
+        <div class="card-title" style="margin-top:14px;">
+          <span>3. Detalle de Insumos</span>
+          <button type="button" class="btn btn-sm btn-outline" onclick="addMaintPurchaseRow()">+ Agregar ítem</button>
+        </div>
+        <datalist id="mantInsumosDatalist"></datalist>
+        <div id="mantPurchaseItems"></div>
+
+        <div class="fuel-total-bar">
+          <div>
+            <span class="small muted">Ítems:</span>
+            <b id="mantCompSumItems">0</b>
+          </div>
+          <div>
+            <span class="small muted">Total compra:</span>
+            <b id="mantCompSumTotal" style="color:var(--primary);">$0</b>
+          </div>
+        </div>
+
+        <button class="btn btn-success btn-block" style="margin-top:12px;" onclick="submitMaintPurchase()">
+          💾 Guardar Compra + Ingresar a Stock
+        </button>
+      </div>
+
+      <div id="mantComprasHistoryCard" class="card">
+        <div class="card-title">
+          <span>Historial de Compras de Insumos</span>
+          <button class="btn btn-sm btn-outline" onclick="loadMaintDashboard(true)">🔄 Actualizar</button>
+        </div>
+        <div class="fuel-filter-bar">
+          <div id="mantCompTruckChips" class="chips" style="margin:0;"></div>
+          <div class="fuel-filter-row">
+            <select id="mantCompMonthFilter" onchange="renderMaintComprasHistory()"></select>
+            <input id="mantCompSearch" type="text" placeholder="Buscar insumo, proveedor, folio..." oninput="renderMaintComprasHistory()" />
+          </div>
+        </div>
+        <div id="mantComprasHistory">
+          <p class="muted">Cargando compras...</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== MÓDULO 2: MANTENCIONES — STOCK Y ALERTAS ==================== -->
+    <section id="tab-mant-stock" class="tab-panel">
+      <div class="card">
+        <div class="card-title">
+          <span>Alertas Activas</span>
+          <button class="btn btn-sm btn-outline" onclick="loadMaintDashboard(true)">🔄 Actualizar</button>
+        </div>
+        <div id="mantAlertsBox">
+          <p class="muted">Cargando alertas...</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Control Cambio Aceite (60 viajes) y Rellenos (20 L/mes)</span>
+          <button class="btn btn-sm btn-outline btn-mant-edit" onclick="openOilBaselineModal()">⚖️ Base aceite</button>
+        </div>
+        <div id="mantOilOverviewList">
+          <p class="muted">Cargando estado de camiones...</p>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Inventario / Stock por Patente</span>
+          <button class="btn btn-sm btn-outline btn-mant-edit" onclick="openStockAdjustModal()">⚖️ Stock inicial / Ajuste</button>
+        </div>
+        <div id="mantStockTruckChips" class="chips" style="margin-top:4px;"></div>
+        <div id="mantStockList">
+          <p class="muted">Cargando inventario...</p>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- Bottom Navigation: Módulo Registro y Facturación -->
@@ -631,6 +928,22 @@
     <button class="nav-btn" data-tab="comb-rendimiento" onclick="switchTab('comb-rendimiento')">
       <span class="ico">📊</span>
       <span>Rendimiento</span>
+    </button>
+  </nav>
+
+  <!-- Bottom Navigation: Módulo Mantenciones e Insumos -->
+  <nav id="nav-mantenciones" class="bottom-nav" style="display:none;">
+    <button class="nav-btn active" data-tab="mant-bitacora" onclick="switchTab('mant-bitacora')">
+      <span class="ico">📋</span>
+      <span>Bitácora</span>
+    </button>
+    <button class="nav-btn" data-tab="mant-compras" onclick="switchTab('mant-compras')">
+      <span class="ico">🛒</span>
+      <span>Compras/IA</span>
+    </button>
+    <button class="nav-btn" data-tab="mant-stock" onclick="switchTab('mant-stock')">
+      <span class="ico">📦</span>
+      <span>Stock/Alertas</span>
     </button>
   </nav>
 
@@ -937,6 +1250,117 @@
     </div>
   </div>
 
+  <!-- Modal: Stock Inicial / Ajuste / Mínimo de Insumos -->
+  <div id="maintStockAdjustModal" class="modal-backdrop" onclick="closeModal('maintStockAdjustModal')">
+    <div class="modal" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3>Stock Inicial / Ajuste de Insumo</h3>
+        <button class="close-x" onclick="closeModal('maintStockAdjustModal')">&times;</button>
+      </div>
+      <p class="muted" style="margin:0 0 10px;">
+        Registra lo que ya tienes en bodega para una patente, ajusta stock o cambia el mínimo de alerta.
+      </p>
+      <div class="form-grid">
+        <div class="field">
+          <label>Patente / Bodega *</label>
+          <select id="msaCamion"></select>
+        </div>
+        <div class="field">
+          <label>Tipo de Movimiento</label>
+          <select id="msaTipoMov" onchange="onMsaTipoMovChange()">
+            <option value="INICIAL">➕ Stock inicial / Entrada</option>
+            <option value="SALIDA">➖ Salida / Ajuste negativo</option>
+            <option value="SOLO_MINIMO">🔔 Solo cambiar mínimo alerta</option>
+          </select>
+        </div>
+        <div class="field full">
+          <label>Nombre del Insumo *</label>
+          <input id="msaInsumo" type="text" list="mantInsumosDatalist" placeholder="Ej. Aceite Motor 20W50" />
+        </div>
+        <div class="field">
+          <label>Categoría</label>
+          <select id="msaCategoria">
+            <option value="ACEITE_MOTOR">Aceite Motor</option>
+            <option value="ACEITE_OTRO">Otro Aceite</option>
+            <option value="FILTRO_ACEITE">Filtro Aceite</option>
+            <option value="FILTRO_PETROLEO">Filtro Petróleo</option>
+            <option value="FILTRO_AIRE">Filtro Aire</option>
+            <option value="FILTRO_AGUA">Filtro Agua/Secador</option>
+            <option value="REPUESTO">Repuesto</option>
+            <option value="NEUMATICO">Neumático</option>
+            <option value="OTRO">Otro</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Unidad</label>
+          <select id="msaUnidad" onchange="onMsaUnidadChange()">
+            <option value="BIDON">Bidón</option>
+            <option value="LITRO">Litro</option>
+            <option value="TAMBOR">Tambor</option>
+            <option value="UNIDAD">Unidad</option>
+            <option value="CAJA">Caja</option>
+            <option value="JUEGO">Juego</option>
+          </select>
+        </div>
+        <div class="field" id="msaCantWrap">
+          <label>Cantidad *</label>
+          <input id="msaCantidad" type="number" step="0.5" inputmode="decimal" placeholder="Ej. 2" />
+        </div>
+        <div class="field">
+          <label>Litros por unidad</label>
+          <input id="msaLpu" type="number" step="1" inputmode="numeric" value="20" />
+        </div>
+        <div class="field">
+          <label>Alerta stock bajo (≤)</label>
+          <input id="msaMinStock" type="number" step="1" inputmode="numeric" placeholder="Ej. 1" />
+        </div>
+        <div class="field full">
+          <label>Nota (opcional)</label>
+          <input id="msaNota" type="text" placeholder="Ej. Inventario inicial bodega" />
+        </div>
+      </div>
+      <div class="btn-row" style="margin-top:14px;">
+        <button class="btn btn-primary" style="flex:1;" onclick="submitMaintStockAdjust()">💾 Guardar Ajuste</button>
+        <button class="btn btn-outline" onclick="closeModal('maintStockAdjustModal')">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Fijar Último Cambio de Aceite (Base 60 viajes) -->
+  <div id="maintOilBaselineModal" class="modal-backdrop" onclick="closeModal('maintOilBaselineModal')">
+    <div class="modal" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3>Fijar Base Cambio de Aceite</h3>
+        <button class="close-x" onclick="closeModal('maintOilBaselineModal')">&times;</button>
+      </div>
+      <p class="muted" style="margin:0 0 10px;">
+        Indica cuándo fue el último cambio de aceite de motor de un camión (o cuántos viajes llevaba antes de la planilla) para que el contador de 60 viajes parta exacto.
+      </p>
+      <div class="form-grid">
+        <div class="field full">
+          <label>Patente *</label>
+          <select id="mobCamion" onchange="prefillOilBaselineModal()"></select>
+        </div>
+        <div class="field">
+          <label>Fecha último cambio</label>
+          <input id="mobFecha" type="date" />
+        </div>
+        <div class="field">
+          <label>Viajes previos extra</label>
+          <input id="mobViajesInit" type="number" inputmode="numeric" value="0" />
+        </div>
+        <div class="field full">
+          <label>Meta de viajes por cambio</label>
+          <input id="mobMetaViajes" type="number" inputmode="numeric" value="60" />
+        </div>
+      </div>
+      <div class="btn-row" style="margin-top:14px;">
+        <button class="btn btn-primary" style="flex:1;" onclick="submitMaintOilBaseline()">💾 Guardar Base</button>
+        <button class="btn btn-outline" onclick="closeModal('maintOilBaselineModal')">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Loader & Toast -->
   <div id="loaderOverlay" class="loader-overlay">
     <div class="spinner"></div>
@@ -944,6 +1368,6 @@
   </div>
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=28"></script>
+  <script src="./app.js?v=30"></script>
 </body>
 </html>

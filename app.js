@@ -52,6 +52,21 @@ const state = {
     cargasSearch: '',
     cargasLimit: 10,
     cargasExpanded: new Set()
+  },
+  // Módulo 2: Mantenciones e Insumos
+  maint: {
+    dashboard: null,
+    selectedTruck: 'ALL',
+    stockTruck: 'ALL',
+    compTruck: 'ALL',
+    docFile: null, // { name, base64, dataUrl, mimeType }
+    logFile: null, // { name, base64, dataUrl, mimeType }
+    purchaseItems: [],
+    logStockItems: [],
+    bitExpanded: new Set(),
+    compExpanded: new Set(),
+    bitLimit: 15,
+    compLimit: 15
   }
 };
 
@@ -66,13 +81,22 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('fuelGuideCamera').addEventListener('change', (e) => handleFuelGuideSelected(e.target.files, e.target));
   document.getElementById('fuelGuideGallery').addEventListener('change', (e) => handleFuelGuideSelected(e.target.files, e.target));
   document.getElementById('fuelGuidePdf').addEventListener('change', (e) => handleFuelGuideSelected(e.target.files, e.target));
+  document.getElementById('mantDocCamera').addEventListener('change', (e) => handleMaintFileSelected(e.target.files, e.target, 'doc'));
+  document.getElementById('mantDocGallery').addEventListener('change', (e) => handleMaintFileSelected(e.target.files, e.target, 'doc'));
+  document.getElementById('mantDocPdf').addEventListener('change', (e) => handleMaintFileSelected(e.target.files, e.target, 'doc'));
+  document.getElementById('mantLogCamera').addEventListener('change', (e) => handleMaintFileSelected(e.target.files, e.target, 'log'));
+  document.getElementById('mantLogGallery').addEventListener('change', (e) => handleMaintFileSelected(e.target.files, e.target, 'log'));
+  document.getElementById('mantLogPdf').addEventListener('change', (e) => handleMaintFileSelected(e.target.files, e.target, 'log'));
 
   document.getElementById('invDateInput').value = todayIso();
   document.getElementById('repFecha').value = todayIso();
   document.getElementById('fuelDate').value = todayIso();
   document.getElementById('loadDate').value = todayIso();
+  document.getElementById('mantLogFecha').value = todayIso();
+  document.getElementById('mantCompFecha').value = todayIso();
 
   resetFuelPurchaseForm();
+  resetMaintPurchaseForm();
   openModule('inicio');
 
   // Soporte de enlace de invitación: ?api=<url>&u=<nombre>
@@ -241,6 +265,9 @@ function canAccessModule(mod) {
   if (mod === 'combustible') {
     return hasPerm('comb_ver') || hasPerm('comb_comprar') || hasPerm('comb_cargar') || hasPerm('comb_editar');
   }
+  if (mod === 'mantenciones') {
+    return hasPerm('mant_ver') || hasPerm('mant_registrar') || hasPerm('mant_comprar') || hasPerm('mant_editar');
+  }
   return true; // inicio y ajustes (conexión)
 }
 
@@ -254,6 +281,11 @@ function getDefaultTabForModule(mod) {
     if (hasPerm('comb_comprar') || hasPerm('comb_ver') || hasPerm('comb_editar')) return 'comb-compras';
     if (hasPerm('comb_cargar')) return 'comb-cargas';
     return 'comb-rendimiento';
+  }
+  if (mod === 'mantenciones') {
+    if (hasPerm('mant_registrar') || hasPerm('mant_ver') || hasPerm('mant_editar')) return 'mant-bitacora';
+    if (hasPerm('mant_comprar')) return 'mant-compras';
+    return 'mant-stock';
   }
   if (mod === 'ajustes') return 'ajustes-conexion';
   return 'inicio';
@@ -277,8 +309,10 @@ function applyPermissionsUI() {
   // Tarjetas del Hub de Inicio
   const tileFact = document.getElementById('tile-facturacion');
   const tileComb = document.getElementById('tile-combustible');
+  const tileMant = document.getElementById('tile-mantenciones');
   if (tileFact) tileFact.style.display = canAccessModule('facturacion') ? 'flex' : 'none';
   if (tileComb) tileComb.style.display = canAccessModule('combustible') ? 'flex' : 'none';
+  if (tileMant) tileMant.style.display = canAccessModule('mantenciones') ? 'flex' : 'none';
 
   const tFactTitle = document.getElementById('tile-fact-title');
   const tFactDesc = document.getElementById('tile-fact-desc');
@@ -366,6 +400,22 @@ function applyPermissionsUI() {
     b.style.display = hasPerm('comb_editar') ? 'inline-flex' : 'none';
   });
 
+  // Navegación y tarjetas Módulo Mantenciones
+  const navBtnMBit = document.querySelector('#nav-mantenciones .nav-btn[data-tab="mant-bitacora"]');
+  const navBtnMComp = document.querySelector('#nav-mantenciones .nav-btn[data-tab="mant-compras"]');
+  const navBtnMStock = document.querySelector('#nav-mantenciones .nav-btn[data-tab="mant-stock"]');
+  if (navBtnMBit) navBtnMBit.style.display = (hasPerm('mant_ver') || hasPerm('mant_registrar') || hasPerm('mant_editar')) ? 'flex' : 'none';
+  if (navBtnMComp) navBtnMComp.style.display = (hasPerm('mant_ver') || hasPerm('mant_comprar') || hasPerm('mant_editar')) ? 'flex' : 'none';
+  if (navBtnMStock) navBtnMStock.style.display = (hasPerm('mant_ver') || hasPerm('mant_registrar') || hasPerm('mant_comprar') || hasPerm('mant_editar')) ? 'flex' : 'none';
+
+  const mantLogCard = document.getElementById('mantLogFormCard');
+  const mantPurchCard = document.getElementById('mantPurchaseFormCard');
+  if (mantLogCard) mantLogCard.style.display = hasPerm('mant_registrar') ? 'block' : 'none';
+  if (mantPurchCard) mantPurchCard.style.display = hasPerm('mant_comprar') ? 'block' : 'none';
+  document.querySelectorAll('.btn-mant-edit').forEach((b) => {
+    b.style.display = hasPerm('mant_editar') ? 'inline-flex' : 'none';
+  });
+
   // Navegación Ajustes (solo Admin ve Clientes, Flota y Usuarios)
   const navAj = document.getElementById('nav-ajustes');
   ['ajustes-clientes', 'ajustes-flota', 'ajustes-usuarios'].forEach((t) => {
@@ -392,6 +442,10 @@ function applyPermissionsUI() {
       if (hasPerm('comb_comprar')) badges.push('<span class="badge badge-ok">🛢️ Subir compras petróleo</span>');
       if (hasPerm('comb_cargar')) badges.push('<span class="badge badge-ok">⛽ Registrar cargas</span>');
       if (hasPerm('comb_editar')) badges.push('<span class="badge badge-warn">✏️ Editar combustible</span>');
+      if (hasPerm('mant_ver')) badges.push('<span class="badge badge-info">🔧 Ver mantenciones</span>');
+      if (hasPerm('mant_registrar')) badges.push('<span class="badge badge-ok">📋 Anotar bitácora</span>');
+      if (hasPerm('mant_comprar')) badges.push('<span class="badge badge-ok">🛒 Compras insumos</span>');
+      if (hasPerm('mant_editar')) badges.push('<span class="badge badge-warn">✏️ Editar mantenciones</span>');
       myPermList.innerHTML = badges.length
         ? badges.join('')
         : '<span class="small muted">Sin módulos habilitados aún. Pide al Administrador que active tus permisos.</span>';
@@ -421,6 +475,7 @@ function logoutPinSession() {
   state.pendingTrips = [];
   state.invoicedGroups = [];
   state.fuel.dashboard = null;
+  state.maint.dashboard = null;
   const pill = document.getElementById('connPill');
   pill.textContent = 'Sin configurar';
   pill.className = 'status-pill';
@@ -442,10 +497,12 @@ function openModule(mod) {
   const subEl = document.getElementById('headerSub');
   const navFact = document.getElementById('nav-facturacion');
   const navComb = document.getElementById('nav-combustible');
+  const navMant = document.getElementById('nav-mantenciones');
   const navAj = document.getElementById('nav-ajustes');
 
   navFact.style.display = 'none';
   navComb.style.display = 'none';
+  if (navMant) navMant.style.display = 'none';
   if (navAj) navAj.style.display = 'none';
 
   if (mod === 'inicio') {
@@ -468,6 +525,15 @@ function openModule(mod) {
     if (state.connected && !state.fuel.dashboard) {
       loadFuelDashboard(false);
     }
+  } else if (mod === 'mantenciones') {
+    backBtn.style.display = 'inline-flex';
+    titleEl.textContent = 'Mantenciones e Insumos';
+    subEl.textContent = 'Bitácora · Compras IA · Stock';
+    if (navMant) navMant.style.display = 'flex';
+    switchTab(getDefaultTabForModule('mantenciones'));
+    if (state.connected && !state.maint.dashboard) {
+      loadMaintDashboard(false);
+    }
   } else if (mod === 'ajustes') {
     backBtn.style.display = 'inline-flex';
     titleEl.textContent = isAdmin() ? 'Ajustes y Flota' : 'Mi Conexión';
@@ -488,6 +554,7 @@ function switchTab(tabName) {
   }
   const navFact = document.getElementById('nav-facturacion');
   const navComb = document.getElementById('nav-combustible');
+  const navMant = document.getElementById('nav-mantenciones');
   const navAj = document.getElementById('nav-ajustes');
 
   if ((tabName === 'capturar' || tabName === 'facturar' || tabName === 'pagos' || tabName === 'reparos') && state.currentModule !== 'facturacion') {
@@ -497,6 +564,7 @@ function switchTab(tabName) {
     document.getElementById('headerSub').textContent = isAdmin() ? 'Guías · SII · Pagos · Reparos' : 'Consulta · Guías';
     navFact.style.display = 'flex';
     navComb.style.display = 'none';
+    if (navMant) navMant.style.display = 'none';
     if (navAj) navAj.style.display = 'none';
   }
   if (tabName.startsWith('comb-') && state.currentModule !== 'combustible') {
@@ -506,6 +574,17 @@ function switchTab(tabName) {
     document.getElementById('headerSub').textContent = 'Estanque 5.000 L · Flota';
     navFact.style.display = 'none';
     navComb.style.display = 'flex';
+    if (navMant) navMant.style.display = 'none';
+    if (navAj) navAj.style.display = 'none';
+  }
+  if (tabName.startsWith('mant-') && state.currentModule !== 'mantenciones') {
+    state.currentModule = 'mantenciones';
+    document.getElementById('btnBackHome').style.display = 'inline-flex';
+    document.getElementById('headerTitle').textContent = 'Mantenciones e Insumos';
+    document.getElementById('headerSub').textContent = 'Bitácora · Compras IA · Stock';
+    navFact.style.display = 'none';
+    navComb.style.display = 'none';
+    if (navMant) navMant.style.display = 'flex';
     if (navAj) navAj.style.display = 'none';
   }
   if (tabName.startsWith('ajustes-') && state.currentModule !== 'ajustes') {
@@ -515,6 +594,7 @@ function switchTab(tabName) {
     document.getElementById('headerSub').textContent = isAdmin() ? 'Conexión · Clientes · Flota · Usuarios' : 'Sesión y permisos';
     navFact.style.display = 'none';
     navComb.style.display = 'none';
+    if (navMant) navMant.style.display = 'none';
     if (navAj) navAj.style.display = isAdmin() ? 'flex' : 'none';
   }
 
@@ -537,6 +617,8 @@ function switchTab(tabName) {
     loadFuelDashboard(false);
   } else if (tabName === 'comb-cargas') {
     updateSelectedTruckStockHint();
+  } else if (tabName.startsWith('mant-') && state.connected && !state.maint.dashboard) {
+    loadMaintDashboard(false);
   }
 }
 
@@ -604,6 +686,7 @@ async function testConnection(silent = false) {
       <div><b>Planilla:</b> ${escapeHtml(info.spreadsheet_name || 'Conectada')}</div>
       <div><b>Carpeta Facturas:</b> ${escapeHtml(info.root_folder_name || 'Facturas Sociedad')}</div>
       <div><b>Carpeta Combustible:</b> ${escapeHtml(info.fuel_folder_name || 'Combustible')}</div>
+      <div><b>Carpeta Mantenciones:</b> ${escapeHtml(info.maint_folder_name || 'Mantenciones y Compras')}</div>
       ${info.user_email ? `<div><b>Cuenta Gmail:</b> ${escapeHtml(info.user_email)}</div>` : ''}
       <div><b>Gemini API Key:</b> ${info.gemini_configured ? '✅ Configurada' : '❌ Falta configurar GEMINI_API_KEY en Apps Script'}</div>
     `;
@@ -611,6 +694,7 @@ async function testConnection(silent = false) {
     renderFlotaConfigs();
     renderUsersConfig();
     populateFuelTruckSelects();
+    populateMaintTruckSelects();
     applyPermissionsUI();
     if (!silent) showToast(`Conectado como ${state.authUser.nombre}.`, 'ok');
   } catch (err) {
@@ -764,6 +848,7 @@ async function saveClientConfigs() {
   try {
     const res = await apiCall('save_client_config', { client_configs: valid });
     state.catalog.client_configs = res.client_configs || valid;
+    state.invoicedGroups = []; // Forzar recarga en Pagos con los nuevos plazos/RUTs
     renderClientConfigs();
     showToast('Directorio de clientes guardado en App_Config_Clientes.', 'ok');
   } catch (err) {
@@ -4170,8 +4255,8 @@ function renderFuelCargasHistory() {
 /* ========================= GESTIÓN DE USUARIOS Y PERMISOS (ADMIN) ========================= */
 function _summarizeUserPerms(p) {
   const perms = p || {};
-  const writeKeys = ['viajes_capturar', 'viajes_editar', 'comb_comprar', 'comb_cargar', 'comb_editar'];
-  const readKeys = ['viajes_ver', 'comb_ver'];
+  const writeKeys = ['viajes_capturar', 'viajes_editar', 'comb_comprar', 'comb_cargar', 'comb_editar', 'mant_registrar', 'mant_comprar', 'mant_editar'];
+  const readKeys = ['viajes_ver', 'comb_ver', 'mant_ver'];
   const writes = writeKeys.filter((k) => perms[k]).length;
   const reads = readKeys.filter((k) => perms[k]).length;
   if (writes === 0 && reads === 0) return 'Sin permisos';
@@ -4215,7 +4300,11 @@ function addUserPermissionRow() {
       comb_ver: true,
       comb_comprar: false,
       comb_cargar: false,
-      comb_editar: false
+      comb_editar: false,
+      mant_ver: true,
+      mant_registrar: false,
+      mant_comprar: false,
+      mant_editar: false
     },
     nota: ''
   });
@@ -4414,6 +4503,26 @@ function renderUsersConfig() {
               </label>
             </div>
 
+            <div class="perm-group-title">Mantenciones e Insumos</div>
+            <div class="perm-toggle-grid">
+              <label class="perm-toggle-row">
+                <span>🔧 Ver bitácora, stock y alertas de camiones</span>
+                <input type="checkbox" ${p.mant_ver ? 'checked' : ''} onchange="updateUserPerm(${idx}, 'mant_ver', this.checked)" />
+              </label>
+              <label class="perm-toggle-row">
+                <span>📋 Registrar mantenciones y rellenos en bitácora</span>
+                <input type="checkbox" ${p.mant_registrar ? 'checked' : ''} onchange="updateUserPerm(${idx}, 'mant_registrar', this.checked)" />
+              </label>
+              <label class="perm-toggle-row">
+                <span>🛒 Subir fotos/PDF de compras de insumos</span>
+                <input type="checkbox" ${p.mant_comprar ? 'checked' : ''} onchange="updateUserPerm(${idx}, 'mant_comprar', this.checked)" />
+              </label>
+              <label class="perm-toggle-row">
+                <span>✏️ Ajustar stock, base aceite o eliminar registros</span>
+                <input type="checkbox" ${p.mant_editar ? 'checked' : ''} onchange="updateUserPerm(${idx}, 'mant_editar', this.checked)" />
+              </label>
+            </div>
+
             <div class="fuel-hist-actions" style="margin-top:12px;">
               <button type="button" class="btn btn-sm btn-primary" onclick="copyUserInviteLink(${idx})">📲 Copiar link WhatsApp</button>
               <button type="button" class="btn btn-sm btn-danger" onclick="removeUserPermissionRow(${idx})">🗑️ Eliminar</button>
@@ -4559,4 +4668,1250 @@ function renderFuelTruckStock() {
       `;
     })
     .join('');
+}
+
+
+/* ========================================================================== */
+/* ==================== MÓDULO 2: MANTENCIONES E INSUMOS ==================== */
+/* ========================================================================== */
+
+const MANT_TIPO_LABELS = {
+  CAMBIO_ACEITE_MOTOR: '🛢️ Cambio Aceite Motor',
+  CAMBIO_FILTROS: '🔩 Cambio de Filtros',
+  RELLENO_ACEITE: '💧 Relleno de Aceite',
+  ACEITE_CAJA_DIF: '⚙️ Aceite Caja / Dif.',
+  REPARACION: '🔧 Reparación',
+  ENGRASE: '🧴 Engrase',
+  NEUMATICOS: '🛞 Neumáticos',
+  REVISION_TECNICA: '📋 Revisión Técnica',
+  OTRO: '📝 Otro'
+};
+
+const MANT_CAT_LABELS = {
+  ACEITE_MOTOR: 'Aceite Motor',
+  ACEITE_OTRO: 'Otro Aceite',
+  FILTRO_ACEITE: 'Filtro Aceite',
+  FILTRO_PETROLEO: 'Filtro Petróleo',
+  FILTRO_AIRE: 'Filtro Aire',
+  FILTRO_AGUA: 'Filtro Agua/Secador',
+  REPUESTO: 'Repuesto',
+  NEUMATICO: 'Neumático',
+  SERVICIO: 'Servicio/Mano Obra',
+  OTRO: 'Otro'
+};
+
+function _getOwnPatentesList() {
+  const fromCat = state.catalog && Array.isArray(state.catalog.flota_propia) && state.catalog.flota_propia.length
+    ? state.catalog.flota_propia
+    : ['BBPS68', 'DKXP21', 'DKXP22', 'YW8114'];
+  return fromCat.slice().sort();
+}
+
+function populateMaintTruckSelects() {
+  const pats = _getOwnPatentesList();
+  const optsOwn = pats.map((p) => `<option value="${escapeHtml(p)}">${escapeHtml(p)}</option>`).join('');
+  const optsWithGen = `<option value="GENERAL">Bodega General (todos)</option>` + optsOwn;
+
+  const logSel = document.getElementById('mantLogCamion');
+  if (logSel) {
+    const prev = logSel.value;
+    logSel.innerHTML = optsOwn;
+    if (prev && pats.includes(prev)) logSel.value = prev;
+  }
+
+  const compDef = document.getElementById('mantCompCamionDefault');
+  if (compDef) {
+    const prev = compDef.value;
+    compDef.innerHTML = optsWithGen;
+    if (prev) compDef.value = prev;
+  }
+
+  const msaCam = document.getElementById('msaCamion');
+  if (msaCam) {
+    const prev = msaCam.value;
+    msaCam.innerHTML = optsWithGen;
+    if (prev) msaCam.value = prev;
+  }
+
+  const mobCam = document.getElementById('mobCamion');
+  if (mobCam) {
+    const prev = mobCam.value;
+    mobCam.innerHTML = optsOwn;
+    if (prev && pats.includes(prev)) mobCam.value = prev;
+  }
+}
+
+async function loadMaintDashboard(showBusy = false) {
+  if (!state.connected) return;
+  if (showBusy) showLoader('Actualizando mantenciones, stock y alertas...');
+  try {
+    const res = await apiCall('get_maint_dashboard', {});
+    state.maint.dashboard = res;
+    populateMaintTruckSelects();
+    _populateMaintDatalist();
+    _populateMaintMonthSelects();
+    _updateHomeMaintAlertBadge();
+    renderMaintTruckSummary();
+    renderMaintBitacoraHistory();
+    renderMaintComprasHistory();
+    renderMaintAlerts();
+    renderMaintOilOverview();
+    renderMaintStockList();
+    renderMaintLogStockItems();
+    applyPermissionsUI();
+  } catch (err) {
+    showToast(err.message || 'Error al cargar mantenciones.', 'err');
+  } finally {
+    if (showBusy) hideLoader();
+  }
+}
+
+function _updateHomeMaintAlertBadge() {
+  const pill = document.getElementById('homeMaintAlertPill');
+  const dash = state.maint.dashboard;
+  if (!pill || !dash) return;
+  const alerts = dash.alerts || [];
+  const redCount = alerts.filter((a) => a.nivel === 'ROJO').length;
+  if (alerts.length > 0) {
+    pill.style.display = 'inline-flex';
+    pill.className = 'badge ' + (redCount > 0 ? 'badge-rojo' : 'badge-amarillo');
+    pill.textContent = `${alerts.length} alerta${alerts.length > 1 ? 's' : ''}`;
+  } else {
+    pill.style.display = 'none';
+  }
+}
+
+function _populateMaintDatalist() {
+  const dl = document.getElementById('mantInsumosDatalist');
+  const dash = state.maint.dashboard;
+  if (!dl || !dash) return;
+  const seen = new Set();
+  const opts = [];
+  (dash.stock || []).forEach((s) => {
+    const k = String(s.insumo || '').trim();
+    if (k && !seen.has(k.toLowerCase())) {
+      seen.add(k.toLowerCase());
+      opts.push(`<option value="${escapeHtml(k)}"></option>`);
+    }
+  });
+  dl.innerHTML = opts.join('');
+}
+
+function _populateMaintMonthSelects() {
+  const dash = state.maint.dashboard;
+  if (!dash) return;
+  const months = dash.available_months || [todayIso().slice(0, 7)];
+  const html =
+    `<option value="ALL">Todos los meses</option>` +
+    months.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(_formatMonthLabel(m))}</option>`).join('');
+
+  ['mantBitMonthFilter', 'mantCompMonthFilter'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const prev = el.value;
+    el.innerHTML = html;
+    if (prev && Array.from(el.options).some((o) => o.value === prev)) el.value = prev;
+    else el.value = 'ALL';
+  });
+}
+
+/* ---------- RESUMEN POR PATENTE (BITÁCORA) ---------- */
+
+function selectMaintTruckChip(pat) {
+  state.maint.selectedTruck = pat;
+  if (pat !== 'ALL') {
+    const logSel = document.getElementById('mantLogCamion');
+    if (logSel && Array.from(logSel.options).some((o) => o.value === pat)) {
+      logSel.value = pat;
+      onMantLogCamionChange();
+    }
+  }
+  renderMaintTruckSummary();
+  renderMaintBitacoraHistory();
+}
+
+function renderMaintTruckSummary() {
+  const chipsEl = document.getElementById('mantTruckChips');
+  const boxEl = document.getElementById('mantTruckSummaryBox');
+  const dash = state.maint.dashboard;
+  if (!chipsEl || !boxEl) return;
+  if (!dash) {
+    boxEl.innerHTML = '<p class="muted">Conecta para ver el resumen de la flota.</p>';
+    return;
+  }
+
+  const trucks = dash.trucks_summary || [];
+  const sel = state.maint.selectedTruck || 'ALL';
+
+  chipsEl.innerHTML =
+    `<button type="button" class="chip ${sel === 'ALL' ? 'active' : ''}" onclick="selectMaintTruckChip('ALL')">Todos (${trucks.length})</button>` +
+    trucks
+      .map((t) => {
+        const dot = t.estado_aceite === 'ROJO' || t.estado_relleno === 'ROJO'
+          ? '🔴 '
+          : (t.estado_aceite === 'AMARILLO' || t.estado_relleno === 'AMARILLO' || t.alertas_stock > 0 ? '🟡 ' : '');
+        return `<button type="button" class="chip ${sel === t.patente ? 'active' : ''}" onclick="selectMaintTruckChip('${escapeHtml(t.patente)}')">${dot}${escapeHtml(t.patente)}</button>`;
+      })
+      .join('');
+
+  const listToShow = sel === 'ALL' ? trucks : trucks.filter((t) => t.patente === sel);
+  if (!listToShow.length) {
+    boxEl.innerHTML = '<p class="muted">Sin camiones propios configurados.</p>';
+    return;
+  }
+
+  boxEl.innerHTML = listToShow
+    .map((t) => {
+      const oilCls = t.estado_aceite === 'ROJO' ? 'rojo' : t.estado_aceite === 'AMARILLO' ? 'amarillo' : 'ok';
+      const rellCls = t.estado_relleno === 'ROJO' ? 'rojo' : t.estado_relleno === 'AMARILLO' ? 'amarillo' : 'ok';
+      const oilSub = t.viajes_restantes <= 0
+        ? `¡Cambio vencido! (+${Math.abs(t.viajes_restantes)} viajes)`
+        : `Faltan ${t.viajes_restantes} viajes (~${t.dias_estimados} días)`;
+
+      // Stock destacado de aceite de esta patente
+      const oilStocks = (dash.stock || []).filter(
+        (s) => s.camion === t.patente && s.categoria === 'ACEITE_MOTOR'
+      );
+      const oilStockTxt = oilStocks.length
+        ? oilStocks.map((s) => `${escapeHtml(s.insumo)}: <b>${s.stock_cant} ${escapeHtml(s.unidad.toLowerCase())}</b>`).join(' · ')
+        : 'Sin aceite motor cargado en stock';
+
+      return `
+        <div class="maint-item-box" style="margin-top:8px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <div>
+              <b style="font-size:15px;">🚛 ${escapeHtml(t.patente)}</b>
+              <div class="small muted">${escapeHtml(t.empresa || '')}</div>
+            </div>
+            <span class="badge ${oilCls === 'rojo' ? 'badge-rojo' : oilCls === 'amarillo' ? 'badge-amarillo' : 'badge-ok'}">
+              ${t.viajes_desde_cambio} / ${t.meta_viajes} viajes
+            </span>
+          </div>
+
+          <div class="maint-progress-track">
+            <div class="maint-progress-fill ${oilCls}" style="width:${t.pct_aceite}%;"></div>
+          </div>
+          <div class="small muted" style="display:flex; justify-content:space-between; gap:6px;">
+            <span>${escapeHtml(oilSub)}</span>
+            <span>${t.ultimo_cambio_fecha ? 'Último: ' + escapeHtml(t.ultimo_cambio_fecha) : 'Sin fecha base'}</span>
+          </div>
+
+          <div class="maint-kpi-grid">
+            <div class="maint-kpi-box ${rellCls}">
+              <div class="cob-kpi-lbl">Relleno mes actual</div>
+              <div class="cob-kpi-val">${t.relleno_mes_actual} L / 20 L</div>
+              <div class="cob-kpi-sub">${t.estado_relleno === 'ROJO' ? '⚠️ Supera tope mensual' : 'Control mensual'}</div>
+            </div>
+            <div class="maint-kpi-box">
+              <div class="cob-kpi-lbl">Gasto período</div>
+              <div class="cob-kpi-val">${formatCLP(t.gasto_compras_periodo + t.gasto_taller_periodo)}</div>
+              <div class="cob-kpi-sub">Insumos ${formatCLP(t.gasto_compras_periodo)} · Taller ${formatCLP(t.gasto_taller_periodo)}</div>
+            </div>
+          </div>
+
+          <div class="small muted" style="margin-top:8px;">
+            📦 ${oilStockTxt}
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+/* ---------- FORMULARIO BITÁCORA + DESCUENTO DE STOCK ---------- */
+
+function onMantLogCamionChange() {
+  renderMaintLogStockItems();
+}
+
+function onMantLogTipoChange() {
+  const tipo = document.getElementById('mantLogTipo')?.value || '';
+  const wrap = document.getElementById('mantLogRellenoWrap');
+  if (wrap) {
+    wrap.style.display = tipo === 'RELLENO_ACEITE' ? 'flex' : 'none';
+  }
+}
+
+function setQuickMaintRefill(liters) {
+  const inp = document.getElementById('mantLogLitrosRelleno');
+  if (inp) inp.value = String(liters);
+}
+
+function _getAvailableStockForLog() {
+  const dash = state.maint.dashboard;
+  if (!dash) return [];
+  const cam = document.getElementById('mantLogCamion')?.value || '';
+  return (dash.stock || []).filter(
+    (s) => s.camion === cam || s.camion === 'GENERAL'
+  );
+}
+
+function addMaintLogStockRow() {
+  const avail = _getAvailableStockForLog();
+  if (!avail.length) {
+    showToast('No hay insumos en stock para esta patente aún. Registra una compra o Stock inicial primero.', 'info');
+    return;
+  }
+  const first = avail[0];
+  state.maint.logStockItems.push({
+    stock_key: first.key,
+    camion_stock: first.camion,
+    insumo: first.insumo,
+    categoria: first.categoria,
+    unidad: first.unidad,
+    litros_por_unidad: first.litros_por_unidad || 0,
+    cantidad: 1
+  });
+  renderMaintLogStockItems();
+}
+
+function removeMaintLogStockRow(idx) {
+  state.maint.logStockItems.splice(idx, 1);
+  renderMaintLogStockItems();
+}
+
+function onMantLogStockSelectChange(idx, stockKey) {
+  const avail = _getAvailableStockForLog();
+  const found = avail.find((s) => s.key === stockKey);
+  if (!found || !state.maint.logStockItems[idx]) return;
+  state.maint.logStockItems[idx] = {
+    stock_key: found.key,
+    camion_stock: found.camion,
+    insumo: found.insumo,
+    categoria: found.categoria,
+    unidad: found.unidad,
+    litros_por_unidad: found.litros_por_unidad || 0,
+    cantidad: state.maint.logStockItems[idx].cantidad || 1
+  };
+  renderMaintLogStockItems();
+}
+
+function updateMaintLogStockQty(idx, val) {
+  if (!state.maint.logStockItems[idx]) return;
+  state.maint.logStockItems[idx].cantidad = Number(val) || 0;
+}
+
+function renderMaintLogStockItems() {
+  const container = document.getElementById('mantLogStockItems');
+  if (!container) return;
+  const items = state.maint.logStockItems || [];
+  if (!items.length) {
+    container.innerHTML = '<p class="small muted" style="margin:0;">Opcional: toca <b>+ Del stock</b> para descontar bidones o filtros del inventario de esta patente.</p>';
+    return;
+  }
+  const avail = _getAvailableStockForLog();
+  container.innerHTML = items
+    .map((it, idx) => {
+      const opts = avail
+        .map((s) => {
+          const lbl = `${s.insumo} (${s.camion}) — disp: ${s.stock_cant} ${s.unidad.toLowerCase()}`;
+          return `<option value="${escapeHtml(s.key)}" ${s.key === it.stock_key ? 'selected' : ''}>${escapeHtml(lbl)}</option>`;
+        })
+        .join('');
+      return `
+        <div class="maint-item-box">
+          <div class="form-grid">
+            <div class="field full">
+              <label>Insumo en bodega</label>
+              <select onchange="onMantLogStockSelectChange(${idx}, this.value)">${opts}</select>
+            </div>
+            <div class="field">
+              <label>Cantidad (${escapeHtml((it.unidad || 'UNIDAD').toLowerCase())})</label>
+              <input type="number" step="0.25" inputmode="decimal" value="${escapeHtml(it.cantidad)}" onchange="updateMaintLogStockQty(${idx}, this.value)" />
+            </div>
+            <div class="field" style="justify-content:flex-end;">
+              <button type="button" class="btn btn-sm btn-danger" onclick="removeMaintLogStockRow(${idx})">🗑️ Quitar</button>
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+async function handleMaintFileSelected(fileList, inputEl, target) {
+  const file = fileList && fileList[0];
+  if (!file) return;
+  const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+  try {
+    showLoader(isPdf ? 'Cargando PDF...' : 'Preparando imagen...');
+    let fileObj = null;
+    if (isPdf) {
+      const base64 = await readFileAsBase64(file);
+      const sizeKb = Math.round((base64.length * 3) / 4 / 1024);
+      fileObj = {
+        name: file.name || 'documento.pdf',
+        base64,
+        dataUrl: '',
+        mimeType: 'application/pdf',
+        sizeKb
+      };
+    } else {
+      const comp = await compressImage(file, 1800, 0.84);
+      fileObj = {
+        name: file.name || 'foto.jpg',
+        base64: comp.base64,
+        dataUrl: comp.dataUrl,
+        mimeType: 'image/jpeg',
+        sizeKb: comp.sizeKb
+      };
+    }
+
+    if (target === 'doc') {
+      state.maint.docFile = fileObj;
+      _renderMaintFilePreview('mantDocPreview', fileObj, 'clearMaintDocInput()');
+    } else {
+      state.maint.logFile = fileObj;
+      _renderMaintFilePreview('mantLogFilePreview', fileObj, 'clearMaintLogFile()');
+    }
+  } catch (err) {
+    showToast(err.message || 'No se pudo cargar el archivo.', 'err');
+  } finally {
+    hideLoader();
+    if (inputEl) inputEl.value = '';
+  }
+}
+
+function _renderMaintFilePreview(elId, fileObj, clearFnCall) {
+  const el = document.getElementById(elId);
+  if (!el) return;
+  if (!fileObj) {
+    el.innerHTML = '';
+    return;
+  }
+  const isPdf = fileObj.mimeType === 'application/pdf';
+  el.innerHTML = `
+    <div class="maint-item-box" style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
+      <div style="display:flex; align-items:center; gap:10px; min-width:0;">
+        ${isPdf
+          ? '<span style="font-size:24px;">📄</span>'
+          : `<img src="${fileObj.dataUrl}" style="width:46px; height:46px; object-fit:cover; border-radius:8px; cursor:pointer;" onclick="openLightbox('${fileObj.dataUrl}', '${escapeHtml(fileObj.name)}')" />`
+        }
+        <div style="min-width:0;">
+          <div style="font-weight:600; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${escapeHtml(fileObj.name)}</div>
+          <div class="small muted">${fileObj.sizeKb || 0} KB · ${isPdf ? 'PDF' : 'Imagen'}</div>
+        </div>
+      </div>
+      <button type="button" class="btn btn-sm btn-outline" onclick="${clearFnCall}">✕</button>
+    </div>
+  `;
+}
+
+function clearMaintLogFile() {
+  state.maint.logFile = null;
+  _renderMaintFilePreview('mantLogFilePreview', null, '');
+}
+
+async function submitMaintLog() {
+  const fecha = document.getElementById('mantLogFecha')?.value || todayIso();
+  const camion = document.getElementById('mantLogCamion')?.value || '';
+  const tipo = document.getElementById('mantLogTipo')?.value || 'OTRO';
+  const trabajo = (document.getElementById('mantLogTrabajo')?.value || '').trim();
+  const lugar = (document.getElementById('mantLogLugar')?.value || '').trim();
+  const litrosRelleno = Number(document.getElementById('mantLogLitrosRelleno')?.value) || 0;
+  const costo = Number(document.getElementById('mantLogCosto')?.value) || 0;
+  const proveedor = (document.getElementById('mantLogProveedor')?.value || '').trim();
+  const nota = (document.getElementById('mantLogNota')?.value || '').trim();
+
+  if (!camion) {
+    showToast('Selecciona una patente.', 'err');
+    return;
+  }
+  if (!trabajo) {
+    showToast('Describe el trabajo realizado.', 'err');
+    return;
+  }
+
+  showLoader('Guardando registro en Bitácora...');
+  try {
+    const res = await apiCall('save_maint_log', {
+      fecha,
+      camion,
+      tipo,
+      trabajo_realizado: trabajo,
+      lugar_taller: lugar,
+      litros_relleno: litrosRelleno,
+      costo_taller: costo,
+      proveedor_taller: proveedor,
+      nota,
+      insumos_usados: state.maint.logStockItems || [],
+      photo: state.maint.logFile ? {
+        name: state.maint.logFile.name,
+        base64: state.maint.logFile.base64,
+        mimeType: state.maint.logFile.mimeType
+      } : null
+    });
+
+    // Limpiar formulario
+    document.getElementById('mantLogTrabajo').value = '';
+    document.getElementById('mantLogLitrosRelleno').value = '';
+    document.getElementById('mantLogCosto').value = '';
+    document.getElementById('mantLogProveedor').value = '';
+    document.getElementById('mantLogNota').value = '';
+    state.maint.logStockItems = [];
+    clearMaintLogFile();
+    renderMaintLogStockItems();
+
+    showToast(`✅ Mantención guardada para ${camion}${res.insumos_descontados ? ` (${res.insumos_descontados} insumo/s descontados)` : ''}.`, 'ok');
+    await loadMaintDashboard(false);
+  } catch (err) {
+    showToast(err.message || 'Error al guardar mantención.', 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+async function deleteMaintLogRow(logId) {
+  if (!confirm('¿Eliminar este registro de bitácora? (Si descontó stock, se devolverá automáticamente al inventario).')) return;
+  showLoader('Eliminando registro...');
+  try {
+    await apiCall('delete_maint_log', { log_id: logId });
+    showToast('🗑️ Registro eliminado.', 'ok');
+    await loadMaintDashboard(false);
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+function toggleMaintBitCard(id) {
+  if (state.maint.bitExpanded.has(id)) state.maint.bitExpanded.delete(id);
+  else state.maint.bitExpanded.add(id);
+  renderMaintBitacoraHistory();
+}
+
+function renderMaintBitacoraHistory() {
+  const container = document.getElementById('mantBitacoraHistory');
+  const dash = state.maint.dashboard;
+  if (!container) return;
+  if (!dash) {
+    container.innerHTML = '<p class="muted">Sin datos cargados.</p>';
+    return;
+  }
+
+  const truckFilter = state.maint.selectedTruck || 'ALL';
+  const monthFilter = document.getElementById('mantBitMonthFilter')?.value || 'ALL';
+  const tipoFilter = document.getElementById('mantBitTipoFilter')?.value || 'ALL';
+  const q = (document.getElementById('mantBitSearch')?.value || '').trim().toLowerCase();
+
+  let list = (dash.bitacora || []).filter((b) => {
+    if (truckFilter !== 'ALL' && b.camion !== truckFilter) return false;
+    if (monthFilter !== 'ALL' && String(b.fecha || '').slice(0, 7) !== monthFilter) return false;
+    if (tipoFilter !== 'ALL' && b.tipo !== tipoFilter) return false;
+    if (q) {
+      const hay = `${b.camion} ${b.trabajo_realizado} ${b.lugar_taller} ${b.proveedor_taller} ${b.nota}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (!list.length) {
+    container.innerHTML = '<p class="muted">No hay mantenciones registradas con estos filtros.</p>';
+    return;
+  }
+
+  const shown = list.slice(0, state.maint.bitLimit);
+  const canEdit = hasPerm('mant_editar');
+
+  container.innerHTML =
+    shown
+      .map((b) => {
+        const isOpen = state.maint.bitExpanded.has(b.id);
+        const tipoLbl = MANT_TIPO_LABELS[b.tipo] || b.tipo;
+        const insList = Array.isArray(b.insumos_usados) ? b.insumos_usados : [];
+
+        return `
+          <div class="fuel-hist-card ${isOpen ? 'open' : ''}">
+            <div class="fuel-hist-summary" onclick="toggleMaintBitCard('${escapeHtml(b.id)}')">
+              <div class="fuel-hist-top">
+                <div style="min-width:0;">
+                  <span class="fuel-hist-chev">▸</span>
+                  <b>${escapeHtml(b.camion)}</b> · <span class="small">${escapeHtml(b.fecha)}</span>
+                  <div style="font-size:13px; margin-top:2px;">${escapeHtml(b.trabajo_realizado)}</div>
+                </div>
+                <div style="text-align:right; flex-shrink:0;">
+                  <span class="badge badge-info">${escapeHtml(tipoLbl)}</span>
+                  ${b.litros_relleno > 0 ? `<div class="small" style="color:var(--yellow); margin-top:3px;">+${b.litros_relleno} L</div>` : ''}
+                  ${b.costo_taller > 0 ? `<div class="small" style="margin-top:2px;"><b>${formatCLP(b.costo_taller)}</b></div>` : ''}
+                </div>
+              </div>
+            </div>
+            <div class="fuel-hist-details" style="padding-top:8px;">
+              <div class="small muted"><b>Lugar / Taller:</b> ${escapeHtml(b.lugar_taller || 'Patio')}${b.proveedor_taller ? ' · ' + escapeHtml(b.proveedor_taller) : ''}</div>
+              ${b.nota ? `<div class="small muted" style="margin-top:3px;"><b>Nota:</b> ${escapeHtml(b.nota)}</div>` : ''}
+              ${insList.length ? `
+                <div class="small" style="margin-top:6px;">
+                  <b>Insumos descontados:</b>
+                  ${insList.map((u) => `<div>• ${escapeHtml(u.insumo)}: ${u.cantidad} ${escapeHtml((u.unidad || '').toLowerCase())} (${escapeHtml(u.camion_stock)})</div>`).join('')}
+                </div>
+              ` : ''}
+              <div class="small muted" style="margin-top:6px;">Registrado por: ${escapeHtml(b.creado_por || '—')}</div>
+              <div class="fuel-hist-actions" style="margin-top:8px;">
+                ${b.respaldo_url ? `<a class="btn btn-sm btn-outline" href="${escapeHtml(b.respaldo_url)}" target="_blank" rel="noopener">📎 Ver respaldo Drive</a>` : ''}
+                ${canEdit ? `<button type="button" class="btn btn-sm btn-danger" onclick="deleteMaintLogRow('${escapeHtml(b.id)}')">🗑️ Eliminar</button>` : ''}
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join('') +
+    (list.length > shown.length
+      ? `<button type="button" class="btn btn-sm btn-outline btn-block" style="margin-top:8px;" onclick="state.maint.bitLimit += 20; renderMaintBitacoraHistory();">Ver más (${list.length - shown.length} restantes)</button>`
+      : '');
+}
+
+/* ---------- COMPRAS DE INSUMOS + LECTURA IA ---------- */
+
+function clearMaintDocInput() {
+  state.maint.docFile = null;
+  _renderMaintFilePreview('mantDocPreview', null, '');
+  const txt = document.getElementById('mantDocRawText');
+  if (txt) txt.value = '';
+}
+
+function resetMaintPurchaseForm() {
+  state.maint.purchaseItems = [
+    {
+      insumo: '',
+      categoria: 'ACEITE_MOTOR',
+      camion: 'GENERAL',
+      cantidad: 1,
+      unidad: 'BIDON',
+      litros_por_unidad: 20,
+      precio_unit: 0,
+      subtotal: 0,
+      ingresa_stock: true
+    }
+  ];
+  renderMaintPurchaseItems();
+}
+
+function addMaintPurchaseRow(item = null) {
+  const defCam = document.getElementById('mantCompCamionDefault')?.value || 'GENERAL';
+  state.maint.purchaseItems.push(
+    item || {
+      insumo: '',
+      categoria: 'ACEITE_MOTOR',
+      camion: defCam,
+      cantidad: 1,
+      unidad: 'BIDON',
+      litros_por_unidad: 20,
+      precio_unit: 0,
+      subtotal: 0,
+      ingresa_stock: true
+    }
+  );
+  renderMaintPurchaseItems();
+}
+
+function removeMaintPurchaseRow(idx) {
+  state.maint.purchaseItems.splice(idx, 1);
+  renderMaintPurchaseItems();
+}
+
+function applyDefaultCamionToPurchaseItems() {
+  const defCam = document.getElementById('mantCompCamionDefault')?.value || 'GENERAL';
+  (state.maint.purchaseItems || []).forEach((it) => {
+    it.camion = defCam;
+  });
+  renderMaintPurchaseItems();
+}
+
+function updateMaintPurchaseItemField(idx, field, val) {
+  const it = state.maint.purchaseItems[idx];
+  if (!it) return;
+  if (field === 'cantidad' || field === 'litros_por_unidad' || field === 'precio_unit' || field === 'subtotal') {
+    it[field] = Number(val) || 0;
+    if (field === 'cantidad' || field === 'precio_unit') {
+      it.subtotal = Math.round((Number(it.cantidad) || 0) * (Number(it.precio_unit) || 0));
+    }
+  } else if (field === 'ingresa_stock') {
+    it.ingresa_stock = Boolean(val);
+  } else if (field === 'unidad') {
+    it.unidad = String(val || 'UNIDAD');
+    if (it.unidad === 'BIDON') it.litros_por_unidad = 20;
+    else if (it.unidad === 'TAMBOR') it.litros_por_unidad = 208;
+    else if (it.unidad === 'LITRO') it.litros_por_unidad = 1;
+    else it.litros_por_unidad = 0;
+    renderMaintPurchaseItems();
+    return;
+  } else {
+    it[field] = val;
+  }
+  recalcMaintPurchaseTotals();
+}
+
+function recalcMaintPurchaseTotals() {
+  const items = state.maint.purchaseItems || [];
+  let sum = 0;
+  items.forEach((it, idx) => {
+    sum += Math.round(Number(it.subtotal) || 0);
+    const subEl = document.getElementById('mpSub_' + idx);
+    if (subEl && document.activeElement !== subEl) {
+      subEl.value = it.subtotal || 0;
+    }
+  });
+  const cntEl = document.getElementById('mantCompSumItems');
+  const totEl = document.getElementById('mantCompSumTotal');
+  if (cntEl) cntEl.textContent = String(items.length);
+  if (totEl) totEl.textContent = formatCLP(sum);
+}
+
+function renderMaintPurchaseItems() {
+  const container = document.getElementById('mantPurchaseItems');
+  if (!container) return;
+  const items = state.maint.purchaseItems || [];
+  const pats = _getOwnPatentesList();
+
+  if (!items.length) {
+    container.innerHTML = '<p class="small muted">Presiona <b>+ Agregar ítem</b> o lee un documento con IA.</p>';
+    recalcMaintPurchaseTotals();
+    return;
+  }
+
+  container.innerHTML = items
+    .map((it, idx) => {
+      const camOpts =
+        `<option value="GENERAL" ${it.camion === 'GENERAL' ? 'selected' : ''}>Bodega General</option>` +
+        pats.map((p) => `<option value="${escapeHtml(p)}" ${it.camion === p ? 'selected' : ''}>${escapeHtml(p)}</option>`).join('');
+
+      const catOpts = Object.keys(MANT_CAT_LABELS)
+        .map((k) => `<option value="${k}" ${it.categoria === k ? 'selected' : ''}>${escapeHtml(MANT_CAT_LABELS[k])}</option>`)
+        .join('');
+
+      const uniOpts = ['BIDON', 'LITRO', 'TAMBOR', 'UNIDAD', 'CAJA', 'JUEGO']
+        .map((u) => `<option value="${u}" ${it.unidad === u ? 'selected' : ''}>${u}</option>`)
+        .join('');
+
+      return `
+        <div class="maint-item-box">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <b class="small">Ítem #${idx + 1}</b>
+            <button type="button" class="btn btn-sm btn-danger" onclick="removeMaintPurchaseRow(${idx})">✕</button>
+          </div>
+          <div class="form-grid">
+            <div class="field full">
+              <label>Insumo / Repuesto *</label>
+              <input type="text" list="mantInsumosDatalist" value="${escapeHtml(it.insumo || '')}" placeholder="Ej. Aceite Motor 20W50" onchange="updateMaintPurchaseItemField(${idx}, 'insumo', this.value)" />
+            </div>
+            <div class="field">
+              <label>Patente</label>
+              <select onchange="updateMaintPurchaseItemField(${idx}, 'camion', this.value)">${camOpts}</select>
+            </div>
+            <div class="field">
+              <label>Categoría</label>
+              <select onchange="updateMaintPurchaseItemField(${idx}, 'categoria', this.value)">${catOpts}</select>
+            </div>
+            <div class="field">
+              <label>Cantidad</label>
+              <input type="number" step="0.5" inputmode="decimal" value="${escapeHtml(it.cantidad)}" oninput="updateMaintPurchaseItemField(${idx}, 'cantidad', this.value)" />
+            </div>
+            <div class="field">
+              <label>Unidad</label>
+              <select onchange="updateMaintPurchaseItemField(${idx}, 'unidad', this.value)">${uniOpts}</select>
+            </div>
+            <div class="field">
+              <label>Litros/unid.</label>
+              <input type="number" step="1" inputmode="numeric" value="${escapeHtml(it.litros_por_unidad || 0)}" onchange="updateMaintPurchaseItemField(${idx}, 'litros_por_unidad', this.value)" />
+            </div>
+            <div class="field">
+              <label>Precio Unit. ($)</label>
+              <input type="number" inputmode="numeric" value="${escapeHtml(it.precio_unit || 0)}" oninput="updateMaintPurchaseItemField(${idx}, 'precio_unit', this.value)" />
+            </div>
+            <div class="field full">
+              <label>Subtotal ($)</label>
+              <input id="mpSub_${idx}" type="number" inputmode="numeric" value="${escapeHtml(it.subtotal || 0)}" oninput="updateMaintPurchaseItemField(${idx}, 'subtotal', this.value)" />
+            </div>
+          </div>
+          <label class="checkbox-row" style="margin-top:6px;">
+            <input type="checkbox" ${it.ingresa_stock !== false ? 'checked' : ''} onchange="updateMaintPurchaseItemField(${idx}, 'ingresa_stock', this.checked)" />
+            <span>Ingresar al inventario / stock de esta patente</span>
+          </label>
+        </div>
+      `;
+    })
+    .join('');
+
+  recalcMaintPurchaseTotals();
+}
+
+async function analyzeMaintDoc() {
+  const rawText = (document.getElementById('mantDocRawText')?.value || '').trim();
+  if (!state.maint.docFile && !rawText) {
+    showToast('Sube una foto/PDF o pega el texto del cobro antes de leer con IA.', 'err');
+    return;
+  }
+
+  showLoader('Leyendo documento de insumos con Gemini IA...');
+  try {
+    const res = await apiCall('extract_maint_doc', {
+      photo: state.maint.docFile ? {
+        name: state.maint.docFile.name,
+        base64: state.maint.docFile.base64,
+        mimeType: state.maint.docFile.mimeType
+      } : null,
+      raw_text: rawText
+    });
+
+    const doc = res.doc || {};
+    if (doc.fecha) document.getElementById('mantCompFecha').value = doc.fecha;
+    const td = String(doc.tipo_documento || 'FACTURA').toUpperCase();
+    const selTd = document.getElementById('mantCompTipoDoc');
+    if (selTd && Array.from(selTd.options).some((o) => o.value === td)) selTd.value = td;
+    if (doc.numero_documento) document.getElementById('mantCompNumDoc').value = doc.numero_documento;
+    if (doc.proveedor) document.getElementById('mantCompProveedor').value = doc.proveedor;
+    if (doc.camion_sugerido) {
+      const selCam = document.getElementById('mantCompCamionDefault');
+      if (selCam && Array.from(selCam.options).some((o) => o.value === doc.camion_sugerido)) {
+        selCam.value = doc.camion_sugerido;
+      }
+    }
+    if (doc.observacion) document.getElementById('mantCompNota').value = doc.observacion;
+
+    if (Array.isArray(doc.items) && doc.items.length) {
+      state.maint.purchaseItems = doc.items;
+      renderMaintPurchaseItems();
+    }
+    showToast(`✨ IA leyó ${(doc.items || []).length} ítem(s). Revisa y guarda.`, 'ok');
+  } catch (err) {
+    showToast(err.message || 'No se pudo analizar el documento.', 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+async function submitMaintPurchase() {
+  const validItems = (state.maint.purchaseItems || []).filter((it) => String(it.insumo || '').trim() && Number(it.cantidad) > 0);
+  if (!validItems.length) {
+    showToast('Agrega al menos un insumo con nombre y cantidad mayor a 0.', 'err');
+    return;
+  }
+
+  showLoader('Guardando compra e ingresando a inventario...');
+  try {
+    const res = await apiCall('save_maint_purchase', {
+      fecha: document.getElementById('mantCompFecha')?.value || todayIso(),
+      tipo_documento: document.getElementById('mantCompTipoDoc')?.value || 'FACTURA',
+      numero_documento: (document.getElementById('mantCompNumDoc')?.value || '').trim(),
+      proveedor: (document.getElementById('mantCompProveedor')?.value || '').trim(),
+      camion: document.getElementById('mantCompCamionDefault')?.value || 'GENERAL',
+      estado_pago: document.getElementById('mantCompEstadoPago')?.value || 'PAGADO',
+      nota: (document.getElementById('mantCompNota')?.value || '').trim(),
+      items: validItems,
+      photo: state.maint.docFile ? {
+        name: state.maint.docFile.name,
+        base64: state.maint.docFile.base64,
+        mimeType: state.maint.docFile.mimeType
+      } : null
+    });
+
+    document.getElementById('mantCompNumDoc').value = '';
+    document.getElementById('mantCompProveedor').value = '';
+    document.getElementById('mantCompNota').value = '';
+    clearMaintDocInput();
+    resetMaintPurchaseForm();
+
+    showToast(`✅ Compra guardada (${res.items_guardados} ítem/s, ${res.movimientos_stock} al stock).`, 'ok');
+    await loadMaintDashboard(false);
+  } catch (err) {
+    showToast(err.message || 'Error al guardar compra.', 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+function selectMaintCompTruckChip(pat) {
+  state.maint.compTruck = pat;
+  renderMaintComprasHistory();
+}
+
+function toggleMaintCompCard(grpId) {
+  if (state.maint.compExpanded.has(grpId)) state.maint.compExpanded.delete(grpId);
+  else state.maint.compExpanded.add(grpId);
+  renderMaintComprasHistory();
+}
+
+async function toggleMaintPurchasePayment(grpId, nextStatus) {
+  showLoader('Actualizando estado de pago...');
+  try {
+    await apiCall('update_maint_purchase_payment', { grupo_id: grpId, estado_pago: nextStatus });
+    showToast(`Estado actualizado a ${nextStatus}.`, 'ok');
+    await loadMaintDashboard(false);
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+async function deleteMaintPurchaseGroup(grpId) {
+  if (!confirm('¿Eliminar esta compra completa? También se revertirá su ingreso en el stock.')) return;
+  showLoader('Eliminando compra...');
+  try {
+    await apiCall('delete_maint_purchase', { grupo_id: grpId });
+    showToast('🗑️ Compra eliminada.', 'ok');
+    await loadMaintDashboard(false);
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+function renderMaintComprasHistory() {
+  const chipsEl = document.getElementById('mantCompTruckChips');
+  const container = document.getElementById('mantComprasHistory');
+  const dash = state.maint.dashboard;
+  if (!container) return;
+
+  const pats = _getOwnPatentesList();
+  const selTruck = state.maint.compTruck || 'ALL';
+  if (chipsEl) {
+    chipsEl.innerHTML =
+      `<button type="button" class="chip ${selTruck === 'ALL' ? 'active' : ''}" onclick="selectMaintCompTruckChip('ALL')">Todas</button>` +
+      `<button type="button" class="chip ${selTruck === 'GENERAL' ? 'active' : ''}" onclick="selectMaintCompTruckChip('GENERAL')">General</button>` +
+      pats.map((p) => `<button type="button" class="chip ${selTruck === p ? 'active' : ''}" onclick="selectMaintCompTruckChip('${escapeHtml(p)}')">${escapeHtml(p)}</button>`).join('');
+  }
+
+  if (!dash) {
+    container.innerHTML = '<p class="muted">Sin datos cargados.</p>';
+    return;
+  }
+
+  const monthFilter = document.getElementById('mantCompMonthFilter')?.value || 'ALL';
+  const q = (document.getElementById('mantCompSearch')?.value || '').trim().toLowerCase();
+
+  // Agrupar líneas por grupo_id
+  const groupsMap = {};
+  (dash.compras || []).forEach((c) => {
+    if (selTruck !== 'ALL' && c.camion !== selTruck) return;
+    if (monthFilter !== 'ALL' && String(c.fecha || '').slice(0, 7) !== monthFilter) return;
+    if (q) {
+      const hay = `${c.insumo} ${c.proveedor} ${c.numero_documento} ${c.camion} ${c.nota}`.toLowerCase();
+      if (!hay.includes(q)) return;
+    }
+    if (!groupsMap[c.grupo_id]) {
+      groupsMap[c.grupo_id] = {
+        grupo_id: c.grupo_id,
+        fecha: c.fecha,
+        tipo_doc: c.tipo_doc,
+        numero_documento: c.numero_documento,
+        proveedor: c.proveedor,
+        estado_pago: c.estado_pago,
+        doc_url: c.doc_url,
+        nota: c.nota,
+        total: 0,
+        items: []
+      };
+    }
+    groupsMap[c.grupo_id].total += Number(c.subtotal) || 0;
+    groupsMap[c.grupo_id].items.push(c);
+  });
+
+  const groups = Object.values(groupsMap).sort((a, b) => (b.fecha + b.grupo_id).localeCompare(a.fecha + a.grupo_id));
+  if (!groups.length) {
+    container.innerHTML = '<p class="muted">No hay compras registradas con estos filtros.</p>';
+    return;
+  }
+
+  const canEdit = hasPerm('mant_editar');
+  const shown = groups.slice(0, state.maint.compLimit);
+
+  container.innerHTML =
+    shown
+      .map((g) => {
+        const isOpen = state.maint.compExpanded.has(g.grupo_id);
+        const isPaid = g.estado_pago === 'PAGADO';
+        return `
+          <div class="fuel-hist-card ${isOpen ? 'open' : ''}">
+            <div class="fuel-hist-summary" onclick="toggleMaintCompCard('${escapeHtml(g.grupo_id)}')">
+              <div class="fuel-hist-top">
+                <div style="min-width:0;">
+                  <span class="fuel-hist-chev">▸</span>
+                  <b>${escapeHtml(g.proveedor || 'Compra')}</b>
+                  <span class="small muted"> · ${escapeHtml(g.fecha)}</span>
+                  <div class="small muted">${escapeHtml(g.tipo_doc)}${g.numero_documento ? ' #' + escapeHtml(g.numero_documento) : ''} · ${g.items.length} ítem(s)</div>
+                </div>
+                <div style="text-align:right; flex-shrink:0;">
+                  <b>${formatCLP(g.total)}</b>
+                  <div style="margin-top:3px;">
+                    <span class="badge ${isPaid ? 'badge-ok' : 'badge-amarillo'}">${isPaid ? '✅ PAGADO' : '⏳ PENDIENTE'}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="fuel-hist-details" style="padding-top:8px;">
+              ${g.items
+                .map((it) => `
+                  <div class="fuel-hist-line">
+                    <div>
+                      <b>${escapeHtml(it.insumo)}</b> <span class="badge badge-info">${escapeHtml(it.camion)}</span>
+                      <div class="small muted">${it.cantidad} ${escapeHtml(it.unidad.toLowerCase())}${it.total_litros > 0 ? ' (' + it.total_litros + ' L)' : ''}${it.ingresa_stock ? ' · 📦 Stock' : ''}</div>
+                    </div>
+                    <b>${formatCLP(it.subtotal)}</b>
+                  </div>
+                `)
+                .join('')}
+              ${g.nota ? `<div class="small muted" style="margin-top:6px;"><b>Nota:</b> ${escapeHtml(g.nota)}</div>` : ''}
+              <div class="fuel-hist-actions" style="margin-top:8px;">
+                ${g.doc_url ? `<a class="btn btn-sm btn-outline" href="${escapeHtml(g.doc_url)}" target="_blank" rel="noopener">📎 Ver documento</a>` : ''}
+                ${canEdit ? `<button type="button" class="btn btn-sm btn-outline" onclick="toggleMaintPurchasePayment('${escapeHtml(g.grupo_id)}', '${isPaid ? 'PENDIENTE' : 'PAGADO'}')">${isPaid ? 'Marcar Pendiente' : '✅ Marcar Pagado'}</button>` : ''}
+                ${canEdit ? `<button type="button" class="btn btn-sm btn-danger" onclick="deleteMaintPurchaseGroup('${escapeHtml(g.grupo_id)}')">🗑️ Eliminar</button>` : ''}
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join('') +
+    (groups.length > shown.length
+      ? `<button type="button" class="btn btn-sm btn-outline btn-block" style="margin-top:8px;" onclick="state.maint.compLimit += 20; renderMaintComprasHistory();">Ver más (${groups.length - shown.length} restantes)</button>`
+      : '');
+}
+
+/* ---------- STOCK Y ALERTAS ---------- */
+
+function renderMaintAlerts() {
+  const box = document.getElementById('mantAlertsBox');
+  const dash = state.maint.dashboard;
+  if (!box) return;
+  if (!dash) {
+    box.innerHTML = '<p class="muted">Cargando alertas...</p>';
+    return;
+  }
+  const alerts = dash.alerts || [];
+  if (!alerts.length) {
+    box.innerHTML = '<div class="success-box" style="margin:0;">✅ Todo al día: sin alertas de cambio de aceite, rellenos ni stock bajo.</div>';
+    return;
+  }
+
+  box.innerHTML = alerts
+    .map((a) => {
+      const cls = a.nivel === 'ROJO' ? 'rojo' : 'amarillo';
+      const ico = a.nivel === 'ROJO' ? '🔴' : '🟡';
+      return `
+        <div class="maint-alert-item ${cls}">
+          <div style="font-weight:700; font-size:13.5px;">${ico} ${escapeHtml(a.titulo)}</div>
+          <div class="small muted">${escapeHtml(a.detalle)}</div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function renderMaintOilOverview() {
+  const box = document.getElementById('mantOilOverviewList');
+  const dash = state.maint.dashboard;
+  if (!box || !dash) return;
+  const trucks = dash.trucks_summary || [];
+  if (!trucks.length) {
+    box.innerHTML = '<p class="muted">Sin camiones propios.</p>';
+    return;
+  }
+
+  box.innerHTML = trucks
+    .map((t) => {
+      const oilCls = t.estado_aceite === 'ROJO' ? 'rojo' : t.estado_aceite === 'AMARILLO' ? 'amarillo' : 'ok';
+      const rellBadge = t.estado_relleno === 'ROJO'
+        ? 'badge-rojo'
+        : t.estado_relleno === 'AMARILLO'
+        ? 'badge-amarillo'
+        : 'badge-ok';
+      return `
+        <div class="maint-item-box">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <b>🚛 ${escapeHtml(t.patente)}</b>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <span class="badge ${oilCls === 'rojo' ? 'badge-rojo' : oilCls === 'amarillo' ? 'badge-amarillo' : 'badge-ok'}">${t.viajes_desde_cambio}/${t.meta_viajes} viajes</span>
+              <span class="badge ${rellBadge}">Relleno: ${t.relleno_mes_actual} L</span>
+            </div>
+          </div>
+          <div class="maint-progress-track">
+            <div class="maint-progress-fill ${oilCls}" style="width:${t.pct_aceite}%;"></div>
+          </div>
+          <div class="small muted" style="display:flex; justify-content:space-between; gap:6px;">
+            <span>${t.viajes_restantes <= 0 ? '⚠️ Toca cambio de aceite' : `Faltan ${t.viajes_restantes} viajes (~${t.dias_estimados} días)`}</span>
+            <span>Ritmo: ${t.ritmo_diario} v/día</span>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function selectMaintStockTruckChip(pat) {
+  state.maint.stockTruck = pat;
+  renderMaintStockList();
+}
+
+function renderMaintStockList() {
+  const chipsEl = document.getElementById('mantStockTruckChips');
+  const listEl = document.getElementById('mantStockList');
+  const dash = state.maint.dashboard;
+  if (!listEl) return;
+
+  const pats = _getOwnPatentesList();
+  const sel = state.maint.stockTruck || 'ALL';
+  if (chipsEl) {
+    chipsEl.innerHTML =
+      `<button type="button" class="chip ${sel === 'ALL' ? 'active' : ''}" onclick="selectMaintStockTruckChip('ALL')">Todas</button>` +
+      pats.map((p) => `<button type="button" class="chip ${sel === p ? 'active' : ''}" onclick="selectMaintStockTruckChip('${escapeHtml(p)}')">${escapeHtml(p)}</button>`).join('') +
+      `<button type="button" class="chip ${sel === 'GENERAL' ? 'active' : ''}" onclick="selectMaintStockTruckChip('GENERAL')">General</button>`;
+  }
+
+  if (!dash) {
+    listEl.innerHTML = '<p class="muted">Sin datos cargados.</p>';
+    return;
+  }
+
+  const items = (dash.stock || []).filter((s) => sel === 'ALL' || s.camion === sel);
+  if (!items.length) {
+    listEl.innerHTML = '<p class="muted">Aún no hay insumos en bodega para esta selección. Sube una compra o toca <b>⚖️ Stock inicial / Ajuste</b>.</p>';
+    return;
+  }
+
+  const canEdit = hasPerm('mant_editar');
+  listEl.innerHTML = items
+    .map((s) => {
+      const cls = s.estado === 'ROJO' ? 'rojo' : s.estado === 'AMARILLO' ? 'amarillo' : '';
+      const badgeCls = s.estado === 'ROJO' ? 'badge-rojo' : s.estado === 'AMARILLO' ? 'badge-amarillo' : 'badge-ok';
+      const prefillArg = encodeURIComponent(JSON.stringify({
+        camion: s.camion,
+        insumo: s.insumo,
+        categoria: s.categoria,
+        unidad: s.unidad,
+        litros_por_unidad: s.litros_por_unidad,
+        min_stock: s.min_stock
+      }));
+
+      return `
+        <div class="maint-stock-row ${cls}">
+          <div style="min-width:0;">
+            <div style="font-weight:700; font-size:13.5px;">
+              ${escapeHtml(s.insumo)} <span class="badge badge-info">${escapeHtml(s.camion)}</span>
+            </div>
+            <div class="small muted">
+              Comprado: ${s.comprado_cant} · Usado: ${s.usado_cant}${s.min_stock > 0 ? ` · Alerta ≤ ${s.min_stock}` : ''}
+            </div>
+          </div>
+          <div style="text-align:right; flex-shrink:0;">
+            <span class="badge ${badgeCls}">${s.stock_cant} ${escapeHtml(s.unidad.toLowerCase())}</span>
+            ${s.stock_litros > 0 ? `<div class="small muted" style="margin-top:2px;">${s.stock_litros} L</div>` : ''}
+            ${canEdit ? `<div style="margin-top:4px;"><button type="button" class="btn btn-sm btn-outline" onclick="openStockAdjustModal(JSON.parse(decodeURIComponent('${prefillArg}')))">⚙️</button></div>` : ''}
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+/* ---------- MODALES: AJUSTE DE STOCK Y BASE DE CAMBIO DE ACEITE ---------- */
+
+function onMsaTipoMovChange() {
+  const t = document.getElementById('msaTipoMov')?.value || 'INICIAL';
+  const wrap = document.getElementById('msaCantWrap');
+  if (wrap) wrap.style.display = t === 'SOLO_MINIMO' ? 'none' : 'flex';
+}
+
+function onMsaUnidadChange() {
+  const u = document.getElementById('msaUnidad')?.value || 'BIDON';
+  const lpu = document.getElementById('msaLpu');
+  if (!lpu) return;
+  if (u === 'BIDON') lpu.value = '20';
+  else if (u === 'TAMBOR') lpu.value = '208';
+  else if (u === 'LITRO') lpu.value = '1';
+  else lpu.value = '0';
+}
+
+function openStockAdjustModal(prefill = null) {
+  populateMaintTruckSelects();
+  document.getElementById('msaTipoMov').value = prefill ? 'SOLO_MINIMO' : 'INICIAL';
+  document.getElementById('msaCamion').value = prefill && prefill.camion ? prefill.camion : (state.maint.stockTruck !== 'ALL' ? state.maint.stockTruck : 'GENERAL');
+  document.getElementById('msaInsumo').value = prefill ? (prefill.insumo || '') : '';
+  document.getElementById('msaCategoria').value = prefill ? (prefill.categoria || 'ACEITE_MOTOR') : 'ACEITE_MOTOR';
+  document.getElementById('msaUnidad').value = prefill ? (prefill.unidad || 'BIDON') : 'BIDON';
+  document.getElementById('msaLpu').value = prefill ? String(prefill.litros_por_unidad || 0) : '20';
+  document.getElementById('msaCantidad').value = prefill ? '' : '2';
+  document.getElementById('msaMinStock').value = prefill && prefill.min_stock !== undefined ? String(prefill.min_stock) : '1';
+  document.getElementById('msaNota').value = '';
+  onMsaTipoMovChange();
+  document.getElementById('maintStockAdjustModal').classList.add('open');
+}
+
+async function submitMaintStockAdjust() {
+  const insumo = (document.getElementById('msaInsumo')?.value || '').trim();
+  if (!insumo) {
+    showToast('Indica el nombre del insumo.', 'err');
+    return;
+  }
+  const tipoMov = document.getElementById('msaTipoMov')?.value || 'INICIAL';
+  const cantidad = Number(document.getElementById('msaCantidad')?.value) || 0;
+  if (tipoMov !== 'SOLO_MINIMO' && cantidad <= 0) {
+    showToast('Indica una cantidad mayor a 0.', 'err');
+    return;
+  }
+
+  showLoader('Guardando ajuste de inventario...');
+  try {
+    await apiCall('save_maint_stock_adjust', {
+      camion: document.getElementById('msaCamion')?.value || 'GENERAL',
+      insumo,
+      categoria: document.getElementById('msaCategoria')?.value || 'OTRO',
+      unidad: document.getElementById('msaUnidad')?.value || 'UNIDAD',
+      litros_por_unidad: Number(document.getElementById('msaLpu')?.value) || 0,
+      tipo_mov: tipoMov,
+      cantidad,
+      min_stock: document.getElementById('msaMinStock')?.value,
+      nota: (document.getElementById('msaNota')?.value || '').trim()
+    });
+    closeModal('maintStockAdjustModal');
+    showToast('✅ Stock / alerta actualizado.', 'ok');
+    await loadMaintDashboard(false);
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+function openOilBaselineModal(prefillCamion = '') {
+  populateMaintTruckSelects();
+  const sel = document.getElementById('mobCamion');
+  if (sel && prefillCamion && Array.from(sel.options).some((o) => o.value === prefillCamion)) {
+    sel.value = prefillCamion;
+  } else if (sel && state.maint.selectedTruck && state.maint.selectedTruck !== 'ALL') {
+    sel.value = state.maint.selectedTruck;
+  }
+  prefillOilBaselineModal();
+  document.getElementById('maintOilBaselineModal').classList.add('open');
+}
+
+function prefillOilBaselineModal() {
+  const cam = document.getElementById('mobCamion')?.value || '';
+  const dash = state.maint.dashboard;
+  const info = dash && (dash.trucks_summary || []).find((t) => t.patente === cam);
+  document.getElementById('mobFecha').value = info && info.ultimo_cambio_fecha ? info.ultimo_cambio_fecha : todayIso();
+  document.getElementById('mobViajesInit').value = info ? String(info.viajes_iniciales_base || 0) : '0';
+  document.getElementById('mobMetaViajes').value = info ? String(info.meta_viajes || 60) : '60';
+}
+
+async function submitMaintOilBaseline() {
+  const camion = document.getElementById('mobCamion')?.value || '';
+  if (!camion) return;
+  showLoader('Guardando base de cambio de aceite...');
+  try {
+    await apiCall('save_maint_oil_baseline', {
+      camion,
+      fecha_ultimo_cambio: document.getElementById('mobFecha')?.value || '',
+      viajes_iniciales: Number(document.getElementById('mobViajesInit')?.value) || 0,
+      meta_viajes: Number(document.getElementById('mobMetaViajes')?.value) || 60
+    });
+    closeModal('maintOilBaselineModal');
+    showToast(`✅ Base de aceite actualizada para ${camion}.`, 'ok');
+    await loadMaintDashboard(false);
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
 }
