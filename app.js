@@ -3277,12 +3277,17 @@ async function submitFuelPurchase() {
   }
 }
 
-async function deleteFuelPurchaseUI(purchaseId) {
-  if (!confirm('¿Eliminar esta línea de compra de petróleo?')) return;
-  showLoader('Eliminando compra...');
+async function deleteFuelPurchaseUI(purchaseIdsArg, label) {
+  const ids = Array.isArray(purchaseIdsArg) ? purchaseIdsArg : [purchaseIdsArg];
+  const msg =
+    ids.length > 1
+      ? `¿Eliminar ${label || 'esta guía'} completa (${ids.length} líneas)?`
+      : '¿Eliminar esta línea de compra de petróleo?';
+  if (!confirm(msg)) return;
+  showLoader(ids.length > 1 ? `Eliminando ${ids.length} líneas...` : 'Eliminando compra...');
   try {
-    await apiCall('delete_fuel_purchase', { purchase_id: purchaseId });
-    showToast('Compra eliminada.', 'ok');
+    const res = await apiCall('delete_fuel_purchase', { purchase_ids: ids });
+    showToast(`Compra eliminada (${res.deleted_count || ids.length} línea(s)).`, 'ok');
     await loadFuelDashboard(true);
   } catch (err) {
     showToast(err.message, 'err');
@@ -3577,6 +3582,9 @@ async function submitInitialBalance() {
       fecha: todayIso(),
       numero_guia: 'SALDO-INICIAL',
       proveedor: 'SALDO INICIAL ESTANQUE',
+      condicion_pago: 'CONTADO',
+      fecha_pago: todayIso(),
+      estado_pago: 'PAGADO',
       precio_unitario: precio,
       nota: 'Ajuste inicial de petróleo disponible en estanque 7.000 L',
       items: [
@@ -3979,7 +3987,7 @@ function renderFuelComprasHistory() {
                 ${docBtn}
                 ${payBtn}
                 ${canFuelEdit ? `<button class="btn btn-sm btn-outline" onclick="openEditFuelPurchaseModal('${escapeHtml(first.id)}')">✏️ Editar</button>` : ''}
-                ${canFuelEdit && items.length === 1 ? `<button class="btn btn-sm btn-outline" onclick="deleteFuelPurchaseUI('${escapeHtml(first.id)}')">🗑️</button>` : ''}
+                ${canFuelEdit ? `<button class="btn btn-sm btn-outline" onclick='deleteFuelPurchaseUI(${idsJson}, "${escapeHtml(docTitle)}")' title="Eliminar ${items.length > 1 ? 'guía completa' : 'compra'}">🗑️</button>` : ''}
               </div>
             </div>
           </div>
