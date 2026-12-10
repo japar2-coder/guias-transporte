@@ -976,6 +976,11 @@ textarea {
   background: linear-gradient(135deg, rgba(16, 185, 129, 0.15), rgba(30, 41, 59, 0.96));
 }
 
+.module-tile.tile-violet {
+  border-color: rgba(139, 92, 246, 0.46);
+  background: linear-gradient(135deg, rgba(139, 92, 246, 0.16), rgba(30, 41, 59, 0.96));
+}
+
 .module-tile.tile-slate {
   border-color: rgba(148, 163, 184, 0.3);
   background: linear-gradient(135deg, rgba(148, 163, 184, 0.1), rgba(30, 41, 59, 0.96));
