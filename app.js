@@ -3528,7 +3528,21 @@ function recalcFuelPurchaseTotals() {
   if (elT) elT.textContent = formatCLP(sumL * precio);
 }
 
-async function submitFuelPurchase() {
+function _normDocNumFuelJS(val) {
+  const s = String(val || '').trim().toUpperCase();
+  if (!s || s === 'S/N' || s === 'SALDO-INICIAL') return '';
+  const digits = s.replace(/[^\d]/g, '');
+  if (digits && digits.length === s.replace(/[^A-Z0-9]/g, '').length) {
+    return String(parseInt(digits, 10));
+  }
+  return s.replace(/[^A-Z0-9]/g, '');
+}
+
+function _normVendorFuelJS(val) {
+  return String(val || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 18);
+}
+
+async function submitFuelPurchase(forceDuplicate = false) {
   const fecha = document.getElementById('fuelDate').value || todayIso();
   const numero_guia = document.getElementById('fuelGuiaNum').value.trim();
   const numero_factura = document.getElementById('fuelFactNum').value.trim();
@@ -3556,6 +3570,32 @@ async function submitFuelPurchase() {
     return;
   }
 
+  // Chequeo rápido local de duplicados (mismo proveedor + N° guía o N° factura)
+  if (!forceDuplicate && state.fuel.dashboard && Array.isArray(state.fuel.dashboard.compras)) {
+    const gNorm = _normDocNumFuelJS(numero_guia);
+    const fNorm = _normDocNumFuelJS(numero_factura);
+    const pNorm = _normVendorFuelJS(proveedor);
+    if (gNorm || fNorm) {
+      const dups = state.fuel.dashboard.compras.filter((c) => {
+        const rProv = _normVendorFuelJS(c.proveedor);
+        const provOk = !pNorm || !rProv || pNorm === rProv || rProv.includes(pNorm) || pNorm.includes(rProv);
+        if (!provOk) return false;
+        const rGuia = _normDocNumFuelJS(c.numero_guia);
+        const rFact = _normDocNumFuelJS(c.numero_factura);
+        return (gNorm && rGuia === gNorm) || (!gNorm && fNorm && rFact === fNorm);
+      });
+      if (dups.length) {
+        const docTxt = gNorm ? `Guía ${numero_guia}` : `Factura ${numero_factura}`;
+        const fDisp = typeof formatDisplayDate === 'function' ? formatDisplayDate(dups[0].fecha) : dups[0].fecha;
+        const ok = confirm(
+          `⚠️ Posible duplicado: ya existe ${docTxt} de ${dups[0].proveedor || 'este proveedor'} (${fDisp}, ${dups.length} línea(s)).\n\n¿Seguro que quieres guardarla nuevamente?`
+        );
+        if (!ok) return;
+        forceDuplicate = true;
+      }
+    }
+  }
+
   showLoader('Guardando compra en Google Sheets y respaldo en Drive...');
   try {
     const res = await apiCall('save_fuel_purchase', {
@@ -3568,6 +3608,7 @@ async function submitFuelPurchase() {
       estado_pago,
       precio_unitario,
       nota,
+      force_duplicate: forceDuplicate,
       items: validItems,
       photo: state.fuel.guidePhoto
         ? {
@@ -3577,6 +3618,14 @@ async function submitFuelPurchase() {
           }
         : null
     });
+    if (res.duplicate_warning) {
+      hideLoader();
+      const ok = confirm(`⚠️ Posible duplicado: ${res.message}\n\n¿Deseas guardarla de todas formas?`);
+      if (ok) {
+        await submitFuelPurchase(true);
+      }
+      return;
+    }
     resetFuelPurchaseForm();
     showToast(`✅ Compra guardada (${res.saved_count} línea(s)).`, 'ok');
     await loadFuelDashboard(true);
@@ -3677,7 +3726,7 @@ function openEditFuelPurchaseModal(purchaseId) {
     bulkWrap.style.display = 'flex';
     document.getElementById('efpApplyToGuide').checked = true;
     document.getElementById('efpBulkLabel').textContent =
-      `Aplicar forma/fecha/estado de pago a las ${siblings.length} líneas de la Guía ${item.numero_guia}`;
+      `Aplicar fecha compra, proveedor, guía, pago y nota a las ${siblings.length} líneas de la Guía ${item.numero_guia}`;
   } else {
     bulkWrap.style.display = 'none';
     document.getElementById('efpApplyToGuide').checked = false;
@@ -6698,7 +6747,8 @@ function renderMaintStockList() {
           unidad: s.unidad,
           litros_por_unidad: s.litros_por_unidad,
           min_stock: s.min_stock,
-          costo_unit: s.costo_unit || s.costo_unit_prom || 0
+          costo_unit: s.costo_unit || s.costo_unit_prom || 0,
+          stock_cant: s.stock_cant
         }));
         const uCost = Number(s.costo_unit || s.costo_unit_prom || 0);
         const valTot = Number(s.valor_stock || (s.stock_cant > 0 ? Math.round(s.stock_cant * uCost) : 0));
@@ -6819,7 +6869,7 @@ function renderInsumosMovimientos() {
       if (selType === 'ENTRADA' && mv.tipo_mov !== 'ENTRADA' && mv.tipo_mov !== 'INICIAL') return false;
       if (selType === 'SALIDA' && mv.tipo_mov !== 'SALIDA' && mv.tipo_mov !== 'SALIDA_MANTENCION') return false;
       if (selType === 'SALIDA_DIRECTA' && mv.tipo_mov !== 'SALIDA_DIRECTA') return false;
-      if (selType === 'AJUSTE' && mv.tipo_mov !== 'AJUSTE' && mv.ref_id !== 'AJUSTE') return false;
+      if (selType === 'AJUSTE' && mv.tipo_mov !== 'AJUSTE' && mv.tipo_mov !== 'AJUSTE_SALIDA' && mv.ref_id !== 'AJUSTE') return false;
     }
     if (monthFilter !== 'ALL' && String(mv.fecha || '').slice(0, 7) !== monthFilter) return false;
     if (q) {
@@ -6840,19 +6890,20 @@ function renderInsumosMovimientos() {
       .map((mv) => {
         const isOpen = state.insumos.movExpanded.has(mv.id);
         const sign = mv.es_salida ? '−' : '+';
+        const isAjuste = mv.tipo_mov === 'AJUSTE' || mv.tipo_mov === 'AJUSTE_SALIDA';
         const badgeCls = mv.tipo_mov === 'SALIDA_DIRECTA'
           ? 'badge-amarillo'
+          : isAjuste
+          ? 'badge-info'
           : mv.es_salida
           ? 'badge-rojo'
-          : mv.tipo_mov === 'AJUSTE'
-          ? 'badge-info'
           : 'badge-ok';
         const typeLbl = mv.tipo_mov === 'SALIDA_DIRECTA'
           ? '⚡ Directo'
+          : isAjuste
+          ? '⚖️ Ajuste'
           : mv.es_salida
           ? '🔧 Salida Mant.'
-          : mv.tipo_mov === 'AJUSTE'
-          ? '⚖️ Ajuste'
           : '➕ Entrada';
 
         return `
@@ -6887,10 +6938,80 @@ function renderInsumosMovimientos() {
 
 /* ---------- MODALES: AJUSTE DE STOCK Y BASE DE CAMBIO DE ACEITE ---------- */
 
+function _findExistingStockItem(camion, insumoName) {
+  const dash = _getInsumosDash();
+  const list = (dash && dash.stock) || [];
+  const cam = String(camion || 'GENERAL').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'GENERAL';
+  const norm = String(insumoName || '')
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^A-Z0-9]+/g, ' ')
+    .trim();
+  if (!norm) return null;
+  return list.find((s) => {
+    const sCam = String(s.camion || 'GENERAL').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'GENERAL';
+    const sNorm = String(s.insumo || '')
+      .toUpperCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^A-Z0-9]+/g, ' ')
+      .trim();
+    return sCam === cam && sNorm === norm;
+  }) || null;
+}
+
+function updateMsaStockHint() {
+  const wrap = document.getElementById('msaStockHintWrap');
+  const box = document.getElementById('msaStockHint');
+  if (!wrap || !box) return;
+  const t = document.getElementById('msaTipoMov')?.value || 'FIJAR';
+  const ins = (document.getElementById('msaInsumo')?.value || '').trim();
+  if (t === 'SOLO_MINIMO' || !ins) {
+    wrap.style.display = 'none';
+    return;
+  }
+  const cam = document.getElementById('msaCamion')?.value || 'GENERAL';
+  const existing = _findExistingStockItem(cam, ins);
+  const rawCant = document.getElementById('msaCantidad')?.value;
+  const cant = rawCant === '' || rawCant === undefined ? NaN : Number(rawCant);
+  const actual = existing ? Number(existing.stock_cant || 0) : 0;
+
+  if (t === 'FIJAR') {
+    if (isNaN(cant)) {
+      box.textContent = existing
+        ? `Stock actual en sistema: ${actual}. Indica la cantidad real en bodega.`
+        : 'Insumo nuevo en esta bodega. Se fijará con la cantidad indicada.';
+    } else {
+      const diff = Math.round((cant - actual) * 100) / 100;
+      const diffTxt = diff === 0 ? 'sin cambio' : diff > 0 ? `ajuste +${diff}` : `ajuste ${diff}`;
+      box.textContent = existing
+        ? `En sistema: ${actual} → quedará en ${cant} (${diffTxt})`
+        : `Nuevo en bodega → quedará en ${cant}`;
+    }
+  } else if (t === 'INICIAL') {
+    const nxt = isNaN(cant) ? actual : Math.round((actual + cant) * 100) / 100;
+    box.textContent = `En sistema: ${actual} → quedará en ${nxt} (+${isNaN(cant) ? 0 : cant})`;
+  } else if (t === 'SALIDA') {
+    const nxt = isNaN(cant) ? actual : Math.round((actual - cant) * 100) / 100;
+    box.textContent = `En sistema: ${actual} → quedará en ${nxt} (−${isNaN(cant) ? 0 : cant})`;
+  }
+  wrap.style.display = 'block';
+}
+
 function onMsaTipoMovChange() {
-  const t = document.getElementById('msaTipoMov')?.value || 'INICIAL';
+  const t = document.getElementById('msaTipoMov')?.value || 'FIJAR';
   const wrap = document.getElementById('msaCantWrap');
+  const lbl = document.getElementById('msaCantLabel');
   if (wrap) wrap.style.display = t === 'SOLO_MINIMO' ? 'none' : 'flex';
+  if (lbl) {
+    lbl.textContent = t === 'FIJAR'
+      ? 'Stock exacto en bodega *'
+      : t === 'SALIDA'
+      ? 'Cantidad a restar *'
+      : 'Cantidad a sumar *';
+  }
+  updateMsaStockHint();
 }
 
 function onMsaUnidadChange() {
@@ -6906,13 +7027,13 @@ function onMsaUnidadChange() {
 
 function openStockAdjustModal(prefill = null) {
   populateMaintTruckSelects();
-  document.getElementById('msaTipoMov').value = prefill ? 'SOLO_MINIMO' : 'INICIAL';
+  document.getElementById('msaTipoMov').value = 'FIJAR';
   document.getElementById('msaCamion').value = prefill && prefill.camion ? prefill.camion : (state.maint.stockTruck !== 'ALL' ? state.maint.stockTruck : 'GENERAL');
   document.getElementById('msaInsumo').value = prefill ? (prefill.insumo || '') : '';
   document.getElementById('msaCategoria').value = prefill ? _normInsumoCatClient(prefill.categoria) : 'ACEITE';
   document.getElementById('msaUnidad').value = prefill ? (prefill.unidad || 'BALDE') : 'BALDE';
   document.getElementById('msaLpu').value = prefill ? String(prefill.litros_por_unidad || 0) : '20';
-  document.getElementById('msaCantidad').value = prefill ? '' : '2';
+  document.getElementById('msaCantidad').value = prefill && prefill.stock_cant !== undefined ? String(prefill.stock_cant) : '';
   const costEl = document.getElementById('msaCostoUnit');
   if (costEl) costEl.value = prefill && prefill.costo_unit ? String(prefill.costo_unit) : '';
   document.getElementById('msaMinStock').value = prefill && prefill.min_stock !== undefined ? String(prefill.min_stock) : '1';
@@ -6927,9 +7048,15 @@ async function submitMaintStockAdjust() {
     showToast('Indica el nombre del insumo.', 'err');
     return;
   }
-  const tipoMov = document.getElementById('msaTipoMov')?.value || 'INICIAL';
-  const cantidad = Number(document.getElementById('msaCantidad')?.value) || 0;
-  if (tipoMov !== 'SOLO_MINIMO' && cantidad <= 0) {
+  const tipoMov = document.getElementById('msaTipoMov')?.value || 'FIJAR';
+  const rawCant = document.getElementById('msaCantidad')?.value;
+  const cantidad = rawCant === '' || rawCant === undefined ? NaN : Number(rawCant);
+  if (tipoMov === 'FIJAR') {
+    if (isNaN(cantidad) || cantidad < 0) {
+      showToast('Indica el stock exacto (0 o mayor).', 'err');
+      return;
+    }
+  } else if (tipoMov !== 'SOLO_MINIMO' && (isNaN(cantidad) || cantidad <= 0)) {
     showToast('Indica una cantidad mayor a 0.', 'err');
     return;
   }
@@ -6943,13 +7070,279 @@ async function submitMaintStockAdjust() {
       unidad: document.getElementById('msaUnidad')?.value || 'BALDE',
       litros_por_unidad: Number(document.getElementById('msaLpu')?.value) || 0,
       tipo_mov: tipoMov,
-      cantidad,
+      cantidad: isNaN(cantidad) ? 0 : cantidad,
       costo_unit: Number(document.getElementById('msaCostoUnit')?.value) || 0,
       min_stock: document.getElementById('msaMinStock')?.value,
       nota: (document.getElementById('msaNota')?.value || '').trim()
     });
     closeModal('maintStockAdjustModal');
     showToast('✅ Stock / alerta actualizado.', 'ok');
+    await loadInsumosDashboard(false);
+    if (state.maint.dashboard) loadMaintDashboard(false);
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+/* ---------- CONTEO RÁPIDO / CARGA MASIVA DE BODEGA ---------- */
+
+function _inferInsumoCatAndUnit(name, rawLine = '') {
+  const s = `${name} ${rawLine}`
+    .toUpperCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  let categoria = 'OTRO';
+  let unidad = 'UNIDAD';
+
+  if (/\b(FILTRO|FL\d+|LF\d+|FS\d+|WF\d+|P55\d+|AF\d+|FF\d+|SEPARADOR)\b/.test(s)) {
+    categoria = 'FILTRO';
+    unidad = 'UNIDAD';
+  } else if (/\b(ACEITE|20W50|15W40|80W90|85W140|10W40|5W30|GRASA|LUBRICANTE|HIDRAULICO|ATF)\b/.test(s)) {
+    categoria = 'ACEITE';
+    unidad = 'BALDE';
+  } else if (/\b(REFRIGERANTE|COOLANT|ANTICONGELANTE|ADBLUE|UREA|AGUA DESTILADA)\b/.test(s)) {
+    categoria = 'REFRIGERANTE';
+    unidad = 'BIDON';
+  } else if (/\b(NEUMATICO|LLANTA|CAMARA)\b/.test(s)) {
+    categoria = 'NEUMATICO';
+    unidad = 'UNIDAD';
+  } else if (/\b(PATIN|FRENO|BALATA|PULMON|BATERIA|CODO|ESCAPE|MAXI|CORREA|MANGUERA|RODAMIENTO|RETEN|AMPOLLA|FOCO|EMPAQUETADURA|REPUESTO)\b/.test(s)) {
+    categoria = 'REPUESTO';
+    unidad = 'UNIDAD';
+  }
+
+  if (/\bBALDES?\b/.test(s)) unidad = 'BALDE';
+  else if (/\bBIDON(ES)?\b/.test(s)) unidad = 'BIDON';
+  else if (/\bJUEGOS?\b/.test(s)) unidad = 'JUEGO';
+  else if (/\bCAJAS?\b/.test(s)) unidad = 'CAJA';
+  else if (/\bTAMBOR(ES)?\b/.test(s)) unidad = 'TAMBOR';
+  else if (/\bLITROS?\b/.test(s)) unidad = 'LITRO';
+
+  return { categoria, unidad };
+}
+
+function _matchExistingInsumoByCode(camion, rawName) {
+  const dash = _getInsumosDash();
+  const list = (dash && dash.stock) || [];
+  if (!list.length) return null;
+  const cam = String(camion || 'GENERAL').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'GENERAL';
+  const tokens = String(rawName || '').toUpperCase().match(/[A-Z]{1,3}\d{3,}[A-Z0-9]*/g) || [];
+  if (!tokens.length) return null;
+  for (const tok of tokens) {
+    const hit = list.find((s) => {
+      const sCam = String(s.camion || 'GENERAL').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'GENERAL';
+      return sCam === cam && String(s.insumo || '').toUpperCase().includes(tok);
+    });
+    if (hit) return hit;
+  }
+  return null;
+}
+
+function _buildQuickStockTruckOptions(selectedVal) {
+  const pats = _getOwnPatentesList();
+  const sel = selectedVal || 'GENERAL';
+  return (
+    `<option value="GENERAL" ${sel === 'GENERAL' ? 'selected' : ''}>General</option>` +
+    pats.map((p) => `<option value="${escapeHtml(p)}" ${sel === p ? 'selected' : ''}>${escapeHtml(p)}</option>`).join('')
+  );
+}
+
+function openQuickStockModal() {
+  const defSel = document.getElementById('iqsCamionDefault');
+  const defCam = state.maint.stockTruck && state.maint.stockTruck !== 'ALL' ? state.maint.stockTruck : 'GENERAL';
+  if (defSel) defSel.innerHTML = _buildQuickStockTruckOptions(defCam);
+
+  const pasteBox = document.getElementById('iqsPasteBox');
+  const pasteTxt = document.getElementById('iqsPasteText');
+  if (pasteBox) pasteBox.style.display = 'none';
+  if (pasteTxt) pasteTxt.value = '';
+
+  const container = document.getElementById('iqsRowsContainer');
+  if (container) {
+    container.innerHTML = '';
+    addQuickStockRow({ camion: defCam });
+    addQuickStockRow({ camion: defCam });
+  }
+  document.getElementById('insQuickStockModal').classList.add('open');
+}
+
+function toggleQuickStockPasteBox(forceState) {
+  const box = document.getElementById('iqsPasteBox');
+  if (!box) return;
+  const show = forceState !== undefined ? forceState : box.style.display === 'none';
+  box.style.display = show ? 'block' : 'none';
+  if (show) document.getElementById('iqsPasteText')?.focus();
+}
+
+function addQuickStockRow(prefill = {}) {
+  const container = document.getElementById('iqsRowsContainer');
+  if (!container) return;
+  const defCam = prefill.camion || document.getElementById('iqsCamionDefault')?.value || 'GENERAL';
+  const cat = prefill.categoria || 'FILTRO';
+  const uni = prefill.unidad || 'UNIDAD';
+  const cant = prefill.cantidad !== undefined && prefill.cantidad !== '' ? String(prefill.cantidad) : '';
+  const ins = prefill.insumo || '';
+
+  const row = document.createElement('div');
+  row.className = 'iqs-row';
+  row.style.cssText = 'padding:8px; border-radius:10px; background:rgba(15,23,42,.5); border:1px solid var(--border); display:grid; grid-template-columns:68px minmax(0,1fr) 32px; gap:6px; align-items:center;';
+  row.innerHTML = `
+    <input type="number" step="0.5" min="0" inputmode="decimal" class="iqs-cant" placeholder="Cant." value="${escapeHtml(cant)}" style="text-align:center; font-weight:700;" />
+    <input type="text" class="iqs-insumo" list="mantInsumosDatalist" placeholder="Insumo (ej. FL14000NN aceite)" value="${escapeHtml(ins)}" oninput="onQuickStockInsumoInput(this)" />
+    <button type="button" class="btn btn-sm btn-outline" style="padding:6px 0; text-align:center;" onclick="this.closest('.iqs-row').remove()" title="Quitar fila">✕</button>
+    <div style="grid-column:1 / -1; display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr); gap:6px;">
+      <select class="iqs-camion" style="font-size:12px;">${_buildQuickStockTruckOptions(defCam)}</select>
+      <select class="iqs-cat" style="font-size:12px;">
+        <option value="ACEITE" ${cat === 'ACEITE' ? 'selected' : ''}>Aceites</option>
+        <option value="FILTRO" ${cat === 'FILTRO' ? 'selected' : ''}>Filtros</option>
+        <option value="REFRIGERANTE" ${cat === 'REFRIGERANTE' ? 'selected' : ''}>Refrig./AdBlue</option>
+        <option value="REPUESTO" ${cat === 'REPUESTO' ? 'selected' : ''}>Repuestos</option>
+        <option value="NEUMATICO" ${cat === 'NEUMATICO' ? 'selected' : ''}>Neumáticos</option>
+        <option value="OTRO" ${cat === 'OTRO' ? 'selected' : ''}>Otros</option>
+      </select>
+      <select class="iqs-uni" style="font-size:12px;">
+        <option value="UNIDAD" ${uni === 'UNIDAD' ? 'selected' : ''}>Unidad</option>
+        <option value="BALDE" ${uni === 'BALDE' ? 'selected' : ''}>Balde</option>
+        <option value="BIDON" ${uni === 'BIDON' ? 'selected' : ''}>Bidón</option>
+        <option value="JUEGO" ${uni === 'JUEGO' ? 'selected' : ''}>Juego</option>
+        <option value="CAJA" ${uni === 'CAJA' ? 'selected' : ''}>Caja</option>
+        <option value="TAMBOR" ${uni === 'TAMBOR' ? 'selected' : ''}>Tambor</option>
+        <option value="LITRO" ${uni === 'LITRO' ? 'selected' : ''}>Litro</option>
+      </select>
+    </div>
+  `;
+  container.appendChild(row);
+}
+
+function onQuickStockInsumoInput(inputEl) {
+  const row = inputEl.closest('.iqs-row');
+  if (!row) return;
+  const val = inputEl.value.trim();
+  if (val.length < 3) return;
+  const { categoria, unidad } = _inferInsumoCatAndUnit(val);
+  const catSel = row.querySelector('.iqs-cat');
+  const uniSel = row.querySelector('.iqs-uni');
+  if (catSel && categoria !== 'OTRO') catSel.value = categoria;
+  if (uniSel) uniSel.value = unidad;
+}
+
+function parseQuickStockText() {
+  const raw = (document.getElementById('iqsPasteText')?.value || '').trim();
+  if (!raw) {
+    showToast('Pega primero tu lista de insumos.', 'err');
+    return;
+  }
+
+  const ownPats = _getOwnPatentesList().map((p) => p.toUpperCase());
+  let currentCam = document.getElementById('iqsCamionDefault')?.value || 'GENERAL';
+  const parsed = [];
+
+  raw.split(/\r?\n/).forEach((lineRaw) => {
+    const line = lineRaw.trim();
+    if (!line) return;
+
+    const cleanUpper = line.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (cleanUpper === 'GENERAL' || cleanUpper === 'BODEGAGENERAL' || cleanUpper === 'BODEGA') {
+      currentCam = 'GENERAL';
+      return;
+    }
+    if (ownPats.includes(cleanUpper)) {
+      currentCam = cleanUpper;
+      return;
+    }
+    if (/^[A-Z]{2,4}\d{2,4}$/.test(cleanUpper) && line.split(/\s+/).length === 1) {
+      currentCam = cleanUpper;
+      return;
+    }
+
+    const m = line.match(/^(\d+(?:[.,]\d+)?)\s*(?:x\s*)?(.*)$/i);
+    if (!m) return;
+    const cant = Number(m[1].replace(',', '.'));
+    if (isNaN(cant)) return;
+
+    let rest = (m[2] || '').trim();
+    const { categoria, unidad } = _inferInsumoCatAndUnit(rest, line);
+
+    rest = rest
+      .replace(/^(?:baldes?|bidon(?:es)?|juegos?|cajas?|tambores?|litros?|unidades?)\s+/i, '')
+      .replace(/^de\s+/i, '')
+      .replace(/^de(?=[A-Z0-9]{2,})/i, '')
+      .trim();
+
+    if (!rest) return;
+
+    const matched = _matchExistingInsumoByCode(currentCam, rest);
+    const finalName = matched ? matched.insumo : rest.charAt(0).toUpperCase() + rest.slice(1);
+    const finalCat = matched ? _normInsumoCatClient(matched.categoria) : categoria;
+    const finalUni = matched ? matched.unidad : unidad;
+
+    parsed.push({
+      camion: currentCam,
+      cantidad: cant,
+      insumo: finalName,
+      categoria: finalCat,
+      unidad: finalUni
+    });
+  });
+
+  if (!parsed.length) {
+    showToast('No se reconocieron líneas con cantidad (ej. "2 de FL14000NN aceite").', 'err');
+    return;
+  }
+
+  const container = document.getElementById('iqsRowsContainer');
+  if (container) {
+    // Limpia filas vacías antes de agregar las parseadas
+    Array.from(container.querySelectorAll('.iqs-row')).forEach((r) => {
+      const insVal = (r.querySelector('.iqs-insumo')?.value || '').trim();
+      if (!insVal) r.remove();
+    });
+    parsed.forEach((p) => addQuickStockRow(p));
+  }
+  toggleQuickStockPasteBox(false);
+  showToast(`✅ ${parsed.length} insumo(s) cargados. Revisa y guarda.`, 'ok');
+}
+
+async function submitQuickStockBatch() {
+  const rows = Array.from(document.querySelectorAll('#iqsRowsContainer .iqs-row'));
+  const items = [];
+  for (const r of rows) {
+    const insumo = (r.querySelector('.iqs-insumo')?.value || '').trim();
+    const rawCant = r.querySelector('.iqs-cant')?.value;
+    if (!insumo) continue;
+    const cantidad = rawCant === '' || rawCant === undefined ? NaN : Number(rawCant);
+    if (isNaN(cantidad) || cantidad < 0) {
+      showToast(`Indica una cantidad válida (0 o mayor) para "${insumo}".`, 'err');
+      return;
+    }
+    const unidad = r.querySelector('.iqs-uni')?.value || 'UNIDAD';
+    const lpu = unidad === 'BALDE' ? 20 : unidad === 'BIDON' ? 4 : unidad === 'TAMBOR' ? 200 : unidad === 'LITRO' ? 1 : 0;
+    items.push({
+      camion: r.querySelector('.iqs-camion')?.value || 'GENERAL',
+      insumo,
+      categoria: r.querySelector('.iqs-cat')?.value || 'OTRO',
+      unidad,
+      litros_por_unidad: lpu,
+      cantidad
+    });
+  }
+
+  if (!items.length) {
+    showToast('Agrega al menos un insumo con su cantidad.', 'err');
+    return;
+  }
+
+  showLoader(`Fijando stock de ${items.length} insumo(s)...`);
+  try {
+    const res = await apiCall('save_insumos_stock_batch', {
+      camion_default: document.getElementById('iqsCamionDefault')?.value || 'GENERAL',
+      items
+    });
+    closeModal('insQuickStockModal');
+    showToast(`✅ Inventario actualizado (${res.updated_count || items.length} insumo(s)).`, 'ok');
     await loadInsumosDashboard(false);
     if (state.maint.dashboard) loadMaintDashboard(false);
   } catch (err) {
