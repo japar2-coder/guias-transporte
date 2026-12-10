@@ -79,6 +79,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   document.getElementById('inputCamera').addEventListener('change', (e) => handleFilesSelected(e.target.files, e.target));
   document.getElementById('inputGallery').addEventListener('change', (e) => handleFilesSelected(e.target.files, e.target));
+  document.getElementById('inputPdf').addEventListener('change', (e) => handleFilesSelected(e.target.files, e.target));
   document.getElementById('fuelGuideCamera').addEventListener('change', (e) => handleFuelGuideSelected(e.target.files, e.target));
   document.getElementById('fuelGuideGallery').addEventListener('change', (e) => handleFuelGuideSelected(e.target.files, e.target));
   document.getElementById('fuelGuidePdf').addEventListener('change', (e) => handleFuelGuideSelected(e.target.files, e.target));
@@ -906,27 +907,107 @@ function readFileAsBase64(file) {
 }
 
 /* ========================= ETAPA 1: CAPTURA Y EXTRACCIÓN ========================= */
+let _pdfJsPromise = null;
+function ensurePdfJsLoaded() {
+  if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+  if (_pdfJsPromise) return _pdfJsPromise;
+  _pdfJsPromise = new Promise((resolve, reject) => {
+    const sc = document.createElement('script');
+    sc.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+    sc.onload = () => {
+      if (!window.pdfjsLib) return reject(new Error('No se pudo inicializar el lector de PDF.'));
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+        'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      resolve(window.pdfjsLib);
+    };
+    sc.onerror = () => {
+      _pdfJsPromise = null;
+      reject(new Error('Error cargando lector de PDF (requiere conexión a internet).'));
+    };
+    document.head.appendChild(sc);
+  });
+  return _pdfJsPromise;
+}
+
+async function renderPdfFileToJpegs(file, maxDim = 1800, quality = 0.86) {
+  const pdfjsLib = await ensurePdfJsLoaded();
+  const buf = await file.arrayBuffer();
+  const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
+  const totalPages = pdf.numPages || 0;
+  const stem = (file.name || 'documento').replace(/\.pdf$/i, '').replace(/[^\w\-]+/g, '_');
+  const pagesOut = [];
+
+  for (let p = 1; p <= totalPages; p++) {
+    showLoader(`Convirtiendo PDF "${file.name}" (pág. ${p} de ${totalPages})...`);
+    const page = await pdf.getPage(p);
+    const vp1 = page.getViewport({ scale: 1 });
+    const baseMax = Math.max(vp1.width, vp1.height) || 842;
+    const scale = Math.min(2.6, Math.max(1.5, maxDim / baseMax));
+    const viewport = page.getViewport({ scale });
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(viewport.width);
+    canvas.height = Math.round(viewport.height);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    await page.render({ canvasContext: ctx, viewport }).promise;
+
+    const dataUrl = canvas.toDataURL('image/jpeg', quality);
+    const base64 = dataUrl.split(',')[1];
+    const sizeKb = Math.round((base64.length * 3) / 4 / 1024);
+    pagesOut.push({
+      name: totalPages > 1 ? `${stem}_p${String(p).padStart(2, '0')}.jpg` : `${stem}.jpg`,
+      base64,
+      dataUrl,
+      sizeKb
+    });
+  }
+  return pagesOut;
+}
+
 async function handleFilesSelected(fileList, inputEl) {
   const files = Array.from(fileList || []);
   if (!files.length) return;
-  showLoader(`Optimizando ${files.length} foto(s)...`);
+  showLoader(`Optimizando ${files.length} archivo(s)...`);
   try {
+    let addedPages = 0;
     for (const file of files) {
-      const compressed = await compressImage(file, 1800, 0.84);
-      const idx = state.photoQueue.length + 1;
-      const baseName = file.name && !/^image\./i.test(file.name)
-        ? file.name.replace(/\.[^.]+$/, '') + '.jpg'
-        : `foto_${String(idx).padStart(2, '0')}.jpg`;
-      state.photoQueue.push({
-        id: 'ph_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
-        name: baseName,
-        base64: compressed.base64,
-        dataUrl: compressed.dataUrl,
-        sizeKb: compressed.sizeKb
-      });
+      const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name || '');
+      if (isPdf) {
+        const pdfPages = await renderPdfFileToJpegs(file, 1800, 0.86);
+        for (const pg of pdfPages) {
+          state.photoQueue.push({
+            id: 'ph_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+            name: pg.name,
+            base64: pg.base64,
+            dataUrl: pg.dataUrl,
+            sizeKb: pg.sizeKb
+          });
+          addedPages++;
+        }
+      } else {
+        const compressed = await compressImage(file, 1800, 0.84);
+        const idx = state.photoQueue.length + 1;
+        const baseName = file.name && !/^image\./i.test(file.name)
+          ? file.name.replace(/\.[^.]+$/, '') + '.jpg'
+          : `foto_${String(idx).padStart(2, '0')}.jpg`;
+        state.photoQueue.push({
+          id: 'ph_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+          name: baseName,
+          base64: compressed.base64,
+          dataUrl: compressed.dataUrl,
+          sizeKb: compressed.sizeKb
+        });
+        addedPages++;
+      }
     }
     renderPhotoQueue();
     savePhotoQueueBackup();
+    if (files.some((f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name || ''))) {
+      showToast(`📄 PDF convertido: ${addedPages} página(s) lista(s) para analizar con IA.`, 'ok');
+    }
   } catch (err) {
     showToast(err.message, 'err');
   } finally {

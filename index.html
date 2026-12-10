@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=34" />
+  <link rel="stylesheet" href="./styles.css?v=35" />
 </head>
 <body>
   <header class="app-header">
@@ -96,9 +96,10 @@
         </p>
 
         <input id="inputCamera" type="file" accept="image/*" capture="environment" style="display:none" />
-        <input id="inputGallery" type="file" accept="image/*" multiple style="display:none" />
+        <input id="inputGallery" type="file" accept="image/*,application/pdf,.pdf" multiple style="display:none" />
+        <input id="inputPdf" type="file" accept="application/pdf,.pdf" multiple style="display:none" />
 
-        <div class="capture-grid">
+        <div class="capture-grid capture-grid-3">
           <button class="btn btn-primary capture-btn" onclick="document.getElementById('inputCamera').click()">
             <span class="icon">📷</span>
             <span>Tomar Foto</span>
@@ -106,6 +107,10 @@
           <button class="btn btn-outline capture-btn" onclick="document.getElementById('inputGallery').click()">
             <span class="icon">🖼️</span>
             <span>Galería (varias)</span>
+          </button>
+          <button class="btn btn-outline capture-btn" onclick="document.getElementById('inputPdf').click()">
+            <span class="icon">📄</span>
+            <span>Subir PDF</span>
           </button>
         </div>
 
@@ -1437,6 +1442,6 @@
   </div>
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=34"></script>
+  <script src="./app.js?v=35"></script>
 </body>
 </html>
