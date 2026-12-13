@@ -981,6 +981,11 @@ textarea {
   background: linear-gradient(135deg, rgba(139, 92, 246, 0.16), rgba(30, 41, 59, 0.96));
 }
 
+.module-tile.tile-cyan {
+  border-color: rgba(6, 182, 212, 0.46);
+  background: linear-gradient(135deg, rgba(6, 182, 212, 0.16), rgba(30, 41, 59, 0.96));
+}
+
 .module-tile.tile-slate {
   border-color: rgba(148, 163, 184, 0.3);
   background: linear-gradient(135deg, rgba(148, 163, 184, 0.1), rgba(30, 41, 59, 0.96));
@@ -1612,4 +1617,203 @@ textarea {
   border-color: #fca5a5;
   color: #ffffff;
   font-weight: 700;
+}
+
+/* ========================= MÓDULO 5: FLUJO DE CAJA ========================= */
+.flujo-month-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.flujo-month-input {
+  padding: 5px 8px !important;
+  font-size: 13px !important;
+  border-radius: 8px !important;
+  width: 132px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.flujo-balance-box {
+  background: #0b1220;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.flujo-bal-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.flujo-bal-row.clickable {
+  cursor: pointer;
+  padding: 6px 8px;
+  margin: -6px -8px;
+  border-radius: 9px;
+  transition: background 0.12s ease;
+}
+
+.flujo-bal-row.clickable:hover {
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.flujo-bal-lbl {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+  min-width: 0;
+}
+
+.flujo-bal-sub {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 1px;
+}
+
+.flujo-bal-val {
+  font-size: 16px;
+  font-weight: 800;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.flujo-bal-total {
+  border-top: 1px dashed var(--border);
+  padding-top: 10px;
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.flujo-bal-total-val {
+  font-size: 21px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+.flujo-bal-total-val.pos {
+  color: var(--green);
+}
+
+.flujo-bal-total-val.neg {
+  color: var(--red);
+}
+
+.flujo-item-card {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  margin-bottom: 8px;
+  overflow: hidden;
+}
+
+.flujo-item-card.pagado {
+  opacity: 0.72;
+  border-color: rgba(34, 197, 94, 0.35);
+}
+
+.flujo-item-card.vencido {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: rgba(239, 68, 68, 0.07);
+}
+
+.flujo-item-card.proximo {
+  border-color: rgba(234, 179, 8, 0.5);
+  background: rgba(234, 179, 8, 0.06);
+}
+
+.flujo-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 11px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.flujo-item-main {
+  flex: 1;
+  min-width: 0;
+}
+
+.flujo-item-title {
+  font-size: 14px;
+  font-weight: 700;
+  word-break: break-word;
+  line-height: 1.25;
+}
+
+.flujo-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 4px;
+  align-items: center;
+}
+
+.flujo-item-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.flujo-item-amount {
+  font-size: 14.5px;
+  font-weight: 800;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.flujo-item-body {
+  padding: 0 11px 11px;
+  border-top: 1px solid rgba(51, 65, 85, 0.55);
+  padding-top: 9px;
+  font-size: 12.5px;
+}
+
+.flujo-pay-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: rgba(15, 23, 42, 0.9);
+  color: var(--text);
+  font-size: 15px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.flujo-pay-btn.paid {
+  background: rgba(34, 197, 94, 0.2);
+  border-color: rgba(34, 197, 94, 0.55);
+}
+
+.flujo-tpl-row {
+  background: #0b1220;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  padding: 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.flujo-tpl-row .full {
+  grid-column: 1 / -1;
 }

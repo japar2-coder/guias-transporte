@@ -83,6 +83,15 @@ const state = {
     movLimit: 10,
     stockExpanded: new Set(),
     stockLimit: 10
+  },
+  // Módulo 5: Flujo de Caja (Exclusivo Admin)
+  flujo: {
+    dashboard: null,
+    month: '',
+    filter: 'PENDIENTE', // 'PENDIENTE' | 'URGENTE' | 'PETROLEO' | 'CHEQUE' | 'PAGADO' | 'ALL'
+    expanded: new Set(),
+    limit: 10,
+    plantillaDraft: []
   }
 };
 
@@ -288,6 +297,9 @@ function canAccessModule(mod) {
   if (mod === 'insumos') {
     return hasPerm('insumos_ver') || hasPerm('insumos_comprar') || hasPerm('insumos_editar') || hasPerm('mant_comprar');
   }
+  if (mod === 'flujo') {
+    return isAdmin();
+  }
   return true; // inicio y ajustes (conexión)
 }
 
@@ -309,6 +321,7 @@ function getDefaultTabForModule(mod) {
     if (hasPerm('insumos_comprar') || hasPerm('mant_comprar')) return 'ins-compras';
     return 'ins-stock';
   }
+  if (mod === 'flujo') return 'flujo-caja';
   if (mod === 'ajustes') return 'ajustes-conexion';
   return 'inicio';
 }
@@ -333,10 +346,12 @@ function applyPermissionsUI() {
   const tileComb = document.getElementById('tile-combustible');
   const tileMant = document.getElementById('tile-mantenciones');
   const tileIns = document.getElementById('tile-insumos');
+  const tileFlujo = document.getElementById('tile-flujo');
   if (tileFact) tileFact.style.display = canAccessModule('facturacion') ? 'flex' : 'none';
   if (tileComb) tileComb.style.display = canAccessModule('combustible') ? 'flex' : 'none';
   if (tileMant) tileMant.style.display = canAccessModule('mantenciones') ? 'flex' : 'none';
   if (tileIns) tileIns.style.display = canAccessModule('insumos') ? 'flex' : 'none';
+  if (tileFlujo) tileFlujo.style.display = admin ? 'flex' : 'none';
 
   const tFactTitle = document.getElementById('tile-fact-title');
   const tFactDesc = document.getElementById('tile-fact-desc');
@@ -521,6 +536,7 @@ function logoutPinSession() {
   state.fuel.dashboard = null;
   state.maint.dashboard = null;
   state.insumos.dashboard = null;
+  state.flujo.dashboard = null;
   const pill = document.getElementById('connPill');
   pill.textContent = 'Sin configurar';
   pill.className = 'status-pill';
@@ -544,12 +560,14 @@ function openModule(mod) {
   const navComb = document.getElementById('nav-combustible');
   const navMant = document.getElementById('nav-mantenciones');
   const navIns = document.getElementById('nav-insumos');
+  const navFlujo = document.getElementById('nav-flujo');
   const navAj = document.getElementById('nav-ajustes');
 
   navFact.style.display = 'none';
   navComb.style.display = 'none';
   if (navMant) navMant.style.display = 'none';
   if (navIns) navIns.style.display = 'none';
+  if (navFlujo) navFlujo.style.display = 'none';
   if (navAj) navAj.style.display = 'none';
 
   if (mod === 'inicio') {
@@ -590,6 +608,15 @@ function openModule(mod) {
     if (state.connected && !state.insumos.dashboard) {
       loadInsumosDashboard(false);
     }
+  } else if (mod === 'flujo') {
+    backBtn.style.display = 'inline-flex';
+    titleEl.textContent = 'Flujo de Caja';
+    subEl.textContent = 'Balance · Banco · Pagos por cubrir';
+    if (navFlujo) navFlujo.style.display = 'flex';
+    switchTab('flujo-caja');
+    if (state.connected && !state.flujo.dashboard) {
+      loadFlujoDashboard(false);
+    }
   } else if (mod === 'ajustes') {
     backBtn.style.display = 'inline-flex';
     titleEl.textContent = isAdmin() ? 'Ajustes y Flota' : 'Mi Conexión';
@@ -605,13 +632,14 @@ function switchTab(tabName) {
     openModule('ajustes');
     return;
   }
-  if (!isAdmin() && (tabName === 'ajustes-clientes' || tabName === 'ajustes-flota' || tabName === 'ajustes-usuarios')) {
-    tabName = 'ajustes-conexion';
+  if (!isAdmin() && (tabName === 'ajustes-clientes' || tabName === 'ajustes-flota' || tabName === 'ajustes-usuarios' || tabName.startsWith('flujo-'))) {
+    tabName = tabName.startsWith('flujo-') ? 'inicio' : 'ajustes-conexion';
   }
   const navFact = document.getElementById('nav-facturacion');
   const navComb = document.getElementById('nav-combustible');
   const navMant = document.getElementById('nav-mantenciones');
   const navIns = document.getElementById('nav-insumos');
+  const navFlujo = document.getElementById('nav-flujo');
   const navAj = document.getElementById('nav-ajustes');
 
   if ((tabName === 'capturar' || tabName === 'facturar' || tabName === 'pagos' || tabName === 'reparos') && state.currentModule !== 'facturacion') {
@@ -623,6 +651,7 @@ function switchTab(tabName) {
     navComb.style.display = 'none';
     if (navMant) navMant.style.display = 'none';
     if (navIns) navIns.style.display = 'none';
+    if (navFlujo) navFlujo.style.display = 'none';
     if (navAj) navAj.style.display = 'none';
   }
   if (tabName.startsWith('comb-') && state.currentModule !== 'combustible') {
@@ -634,6 +663,7 @@ function switchTab(tabName) {
     navComb.style.display = 'flex';
     if (navMant) navMant.style.display = 'none';
     if (navIns) navIns.style.display = 'none';
+    if (navFlujo) navFlujo.style.display = 'none';
     if (navAj) navAj.style.display = 'none';
   }
   if (tabName.startsWith('mant-') && state.currentModule !== 'mantenciones') {
@@ -645,6 +675,7 @@ function switchTab(tabName) {
     navComb.style.display = 'none';
     if (navMant) navMant.style.display = 'flex';
     if (navIns) navIns.style.display = 'none';
+    if (navFlujo) navFlujo.style.display = 'none';
     if (navAj) navAj.style.display = 'none';
   }
   if (tabName.startsWith('ins-') && state.currentModule !== 'insumos') {
@@ -656,6 +687,19 @@ function switchTab(tabName) {
     navComb.style.display = 'none';
     if (navMant) navMant.style.display = 'none';
     if (navIns) navIns.style.display = 'flex';
+    if (navFlujo) navFlujo.style.display = 'none';
+    if (navAj) navAj.style.display = 'none';
+  }
+  if (tabName.startsWith('flujo-') && state.currentModule !== 'flujo') {
+    state.currentModule = 'flujo';
+    document.getElementById('btnBackHome').style.display = 'inline-flex';
+    document.getElementById('headerTitle').textContent = 'Flujo de Caja';
+    document.getElementById('headerSub').textContent = 'Balance · Banco · Pagos por cubrir';
+    navFact.style.display = 'none';
+    navComb.style.display = 'none';
+    if (navMant) navMant.style.display = 'none';
+    if (navIns) navIns.style.display = 'none';
+    if (navFlujo) navFlujo.style.display = 'flex';
     if (navAj) navAj.style.display = 'none';
   }
   if (tabName.startsWith('ajustes-') && state.currentModule !== 'ajustes') {
@@ -667,6 +711,7 @@ function switchTab(tabName) {
     navComb.style.display = 'none';
     if (navMant) navMant.style.display = 'none';
     if (navIns) navIns.style.display = 'none';
+    if (navFlujo) navFlujo.style.display = 'none';
     if (navAj) navAj.style.display = isAdmin() ? 'flex' : 'none';
   }
 
@@ -693,6 +738,9 @@ function switchTab(tabName) {
     loadMaintDashboard(false);
   } else if (tabName.startsWith('ins-') && state.connected && !state.insumos.dashboard) {
     loadInsumosDashboard(false);
+  } else if (tabName.startsWith('flujo-') && state.connected) {
+    if (!state.flujo.dashboard) loadFlujoDashboard(false);
+    else if (tabName === 'flujo-fijos') renderFlujoPlantilla();
   }
 }
 
@@ -7589,6 +7637,586 @@ async function submitMaintDocLegal() {
     await loadMaintDashboard(false);
   } catch (err) {
     showToast(err.message || 'Error al guardar documento.', 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+/* ============================================================================
+ * MÓDULO 5: FLUJO DE CAJA Y PAGOS POR CUBRIR (EXCLUSIVO ADMIN)
+ * ============================================================================ */
+
+const FLUJO_CAT_META = {
+  PETROLEO:  { ico: '⛽', lbl: 'Petróleo' },
+  CHEQUE:    { ico: '🧾', lbl: 'Cheque / Repuestos' },
+  CREDITO:   { ico: '🏦', lbl: 'Crédito' },
+  TARJETA:   { ico: '💳', lbl: 'Tarjeta' },
+  TERCERO:   { ico: '🤝', lbl: 'Tercero / Socio' },
+  IMPUESTOS: { ico: '🏛️', lbl: 'Impuestos' },
+  CHOFERES:  { ico: '👷', lbl: 'Choferes' },
+  OTRO:      { ico: '📌', lbl: 'Otro' }
+};
+
+function _flujoCurrentMonthIso() {
+  return todayIso().slice(0, 7);
+}
+
+function _flujoFmtMoney(num) {
+  const n = Math.round(Number(num) || 0);
+  const abs = Math.abs(n).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return (n < 0 ? '-$' : '$') + abs;
+}
+
+function _flujoFmtDate(iso) {
+  const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : '';
+}
+
+function _flujoFmtTimestamp(ts) {
+  const m = String(ts || '').match(/^(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}:\d{2}))?/);
+  if (!m) return '';
+  return `${m[3]}/${m[2]}${m[4] ? ' ' + m[4] : ''}`;
+}
+
+async function loadFlujoDashboard(showOverlay = true) {
+  if (!state.connected || !isAdmin()) return;
+  const monthInp = document.getElementById('flujoMonthInput');
+  let m = (state.flujo.month || (monthInp && monthInp.value) || _flujoCurrentMonthIso()).trim();
+  if (!/^\d{4}-\d{2}$/.test(m)) m = _flujoCurrentMonthIso();
+  state.flujo.month = m;
+  if (monthInp) monthInp.value = m;
+
+  if (showOverlay) showLoader('Cargando Flujo de Caja...');
+  try {
+    const data = await apiCall('get_flujo_caja_dashboard', { month_filter: m });
+    state.flujo.dashboard = data;
+    state.flujo.month = data.month || m;
+    if (monthInp) monthInp.value = state.flujo.month;
+    state.flujo.plantillaDraft = Array.isArray(data.plantilla)
+      ? data.plantilla.map((x) => ({ ...x }))
+      : [];
+    state.flujo.limit = 10;
+    renderFlujoBalance();
+    renderFlujoPagosList();
+    renderFlujoPlantilla();
+  } catch (err) {
+    showToast(err.message || 'No se pudo cargar Flujo de Caja.', 'err');
+  } finally {
+    if (showOverlay) hideLoader();
+  }
+}
+
+function onFlujoMonthChange() {
+  const inp = document.getElementById('flujoMonthInput');
+  if (!inp || !/^\d{4}-\d{2}$/.test(inp.value)) return;
+  state.flujo.month = inp.value;
+  loadFlujoDashboard(true);
+}
+
+function shiftFlujoMonth(delta) {
+  const cur = state.flujo.month || _flujoCurrentMonthIso();
+  const [yStr, mStr] = cur.split('-');
+  const d = new Date(parseInt(yStr, 10), parseInt(mStr, 10) - 1 + delta, 1);
+  const next = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  state.flujo.month = next;
+  const inp = document.getElementById('flujoMonthInput');
+  if (inp) inp.value = next;
+  loadFlujoDashboard(true);
+}
+
+function renderFlujoBalance() {
+  const box = document.getElementById('flujoBalanceCard');
+  const dash = state.flujo.dashboard;
+  if (!box || !dash || !dash.resumen) return;
+  const r = dash.resumen;
+
+  const factParts = [];
+  if (r.facturas_atrasadas_count > 0) {
+    factParts.push(`${r.facturas_atrasadas_count} mes(es) ant.`);
+  }
+  if (r.facturas_mes_count > 0) {
+    factParts.push(`${r.facturas_mes_count} vencen este mes`);
+  }
+  const factSub = factParts.length
+    ? `${factParts.join(' · ')} — toca para ver detalle`
+    : 'Sin facturas impagas por vencer este mes';
+  const futNote = r.facturas_futuras_count > 0
+    ? `<div class="flujo-bal-sub">Meses siguientes: ${_flujoFmtMoney(r.facturas_futuras_total)} (${r.facturas_futuras_count} fact.)</div>`
+    : '';
+
+  const bankUpd = r.saldo_banco_updated
+    ? `Actualizado ${_flujoFmtTimestamp(r.saldo_banco_updated)} — toca para editar`
+    : 'Toca para ingresar tu saldo bancario actual';
+
+  const pagSubParts = [`${r.pendientes_count} pendiente(s)`];
+  if (r.total_pagado_mes > 0) pagSubParts.push(`Ya pagado: ${_flujoFmtMoney(r.total_pagado_mes)}`);
+  if (r.sin_monto_count > 0) pagSubParts.push(`⚠ ${r.sin_monto_count} sin monto`);
+
+  const saldoClass = r.saldo_mes >= 0 ? 'pos' : 'neg';
+
+  box.innerHTML = `
+    <div class="flujo-bal-row clickable" onclick="openFlujoFacturasModal()">
+      <div class="flujo-bal-lbl">
+        <div>📥 FACTURAS POR COBRAR</div>
+        <div class="flujo-bal-sub">${escapeHtml(factSub)}</div>
+        ${futNote}
+      </div>
+      <div class="flujo-bal-val" style="color:var(--primary);">${_flujoFmtMoney(r.facturas_por_cobrar)}</div>
+    </div>
+
+    <div class="flujo-bal-row clickable" onclick="openFlujoBancoModal()">
+      <div class="flujo-bal-lbl">
+        <div>🏦 SALDO BANCO <span class="badge badge-info" style="font-size:10px; margin-left:4px;">✏️ Editar</span></div>
+        <div class="flujo-bal-sub">${escapeHtml(bankUpd)}</div>
+      </div>
+      <div class="flujo-bal-val" style="color:var(--green);">${_flujoFmtMoney(r.saldo_banco)}</div>
+    </div>
+
+    <div class="flujo-bal-row">
+      <div class="flujo-bal-lbl">
+        <div>📤 TOTAL A PAGAR</div>
+        <div class="flujo-bal-sub">${escapeHtml(pagSubParts.join(' · '))}</div>
+      </div>
+      <div class="flujo-bal-val" style="color:var(--yellow);">− ${_flujoFmtMoney(r.total_por_pagar)}</div>
+    </div>
+
+    <div class="flujo-bal-total">
+      <div>
+        <div style="font-size:13px; font-weight:800; letter-spacing:0.3px;">SALDO MES</div>
+        <div class="flujo-bal-sub">${r.saldo_mes >= 0 ? 'Proyección a favor' : 'Falta cubrir caja'}</div>
+      </div>
+      <div class="flujo-bal-total-val ${saldoClass}">${_flujoFmtMoney(r.saldo_mes)}</div>
+    </div>
+  `;
+}
+
+function selectFlujoFilter(filterKey) {
+  state.flujo.filter = filterKey;
+  state.flujo.limit = 10;
+  document.querySelectorAll('#flujoFilterChips .chip').forEach((c) => {
+    c.classList.toggle('active', c.dataset.filter === filterKey);
+  });
+  renderFlujoPagosList();
+}
+
+function toggleFlujoItemExpand(itemId) {
+  if (state.flujo.expanded.has(itemId)) state.flujo.expanded.delete(itemId);
+  else state.flujo.expanded.add(itemId);
+  renderFlujoPagosList();
+}
+
+function showMoreFlujoItems() {
+  state.flujo.limit += 10;
+  renderFlujoPagosList();
+}
+
+function renderFlujoPagosList() {
+  const container = document.getElementById('flujoPagosList');
+  const badge = document.getElementById('flujoListCountBadge');
+  const dash = state.flujo.dashboard;
+  if (!container) return;
+  if (!dash || !Array.isArray(dash.items)) {
+    container.innerHTML = '<p class="muted">Presiona actualizar para cargar tus pagos.</p>';
+    return;
+  }
+
+  const filter = state.flujo.filter || 'PENDIENTE';
+  const q = (document.getElementById('flujoSearchInput')?.value || '').trim().toLowerCase();
+
+  const filtered = dash.items.filter((it) => {
+    if (filter === 'PENDIENTE' && it.estado !== 'PENDIENTE') return false;
+    if (filter === 'PAGADO' && it.estado !== 'PAGADO') return false;
+    if (filter === 'URGENTE') {
+      if (it.estado !== 'PENDIENTE') return false;
+      if (it.dias_para_vencer === null || it.dias_para_vencer > 5) return false;
+    }
+    if (filter === 'PETROLEO' && it.origen !== 'COMBUSTIBLE') return false;
+    if (filter === 'CHEQUE' && it.categoria !== 'CHEQUE' && it.categoria !== 'CREDITO' && it.medio_pago !== 'CHEQUE') return false;
+
+    if (q) {
+      const hay = [it.concepto, it.categoria, it.numero_doc, it.nota, it.medio_pago, _flujoFmtDate(it.fecha_cobro)]
+        .join(' ')
+        .toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (badge) badge.textContent = `${filtered.length} ítem${filtered.length === 1 ? '' : 's'}`;
+
+  if (!filtered.length) {
+    container.innerHTML = `<p class="muted" style="margin:8px 0;">No hay pagos en esta vista.</p>`;
+    return;
+  }
+
+  const visible = filtered.slice(0, state.flujo.limit);
+  let html = '';
+
+  visible.forEach((it) => {
+    const isPaid = it.estado === 'PAGADO';
+    const isExp = state.flujo.expanded.has(it.id);
+    const cat = FLUJO_CAT_META[it.categoria] || FLUJO_CAT_META.OTRO;
+    const isFuel = it.origen === 'COMBUSTIBLE';
+
+    let cardCls = 'flujo-item-card';
+    let dateBadge = '';
+    if (isPaid) {
+      cardCls += ' pagado';
+      dateBadge = `<span class="badge badge-ok">✅ Pagado${it.fecha_pago ? ' ' + _flujoFmtDate(it.fecha_pago) : ''}</span>`;
+    } else if (it.fecha_cobro) {
+      const fStr = _flujoFmtDate(it.fecha_cobro);
+      if (it.dias_para_vencer !== null && it.dias_para_vencer < 0) {
+        cardCls += ' vencido';
+        dateBadge = `<span class="badge badge-rojo">🔴 Vencido ${fStr} (${Math.abs(it.dias_para_vencer)}d)</span>`;
+      } else if (it.dias_para_vencer !== null && it.dias_para_vencer === 0) {
+        cardCls += ' proximo';
+        dateBadge = `<span class="badge badge-warn">🟡 Hoy ${fStr}</span>`;
+      } else if (it.dias_para_vencer !== null && it.dias_para_vencer <= 5) {
+        cardCls += ' proximo';
+        dateBadge = `<span class="badge badge-warn">🟡 ${fStr} (${it.dias_para_vencer}d)</span>`;
+      } else {
+        dateBadge = `<span class="badge badge-info">📅 ${fStr}</span>`;
+      }
+    } else {
+      dateBadge = `<span class="badge">⚪ Sin fecha</span>`;
+    }
+
+    const atrasadoBadge = it.es_atrasado_mes_ant
+      ? `<span class="badge badge-rojo">⏮ Mes ant.</span>`
+      : '';
+    const amountHtml = it.monto > 0
+      ? _flujoFmtMoney(it.monto)
+      : `<span style="color:var(--muted); font-size:12px; font-weight:600;">Por definir</span>`;
+
+    const safeId = escapeHtml(it.id).replace(/'/g, "\\'");
+
+    html += `
+      <div class="${cardCls}">
+        <div class="flujo-item-head" onclick="toggleFlujoItemExpand('${safeId}')">
+          <div class="flujo-item-main">
+            <div class="flujo-item-title">${escapeHtml(it.concepto)}</div>
+            <div class="flujo-item-meta">
+              <span class="badge">${cat.ico} ${escapeHtml(cat.lbl)}</span>
+              ${dateBadge}
+              ${atrasadoBadge}
+            </div>
+          </div>
+          <div class="flujo-item-right">
+            <div class="flujo-item-amount">${amountHtml}</div>
+            <button type="button"
+              class="flujo-pay-btn ${isPaid ? 'paid' : ''}"
+              title="${isPaid ? 'Marcar como pendiente' : 'Marcar como pagado'}"
+              onclick="event.stopPropagation(); toggleFlujoPago('${safeId}')">
+              ${isPaid ? '↩️' : '✅'}
+            </button>
+          </div>
+        </div>
+        ${isExp ? `
+          <div class="flujo-item-body">
+            <div style="display:flex; flex-direction:column; gap:4px; margin-bottom:10px;">
+              <div><span class="muted">Medio:</span> <b>${escapeHtml(it.medio_pago || '-')}</b>${it.numero_doc ? ` · <span class="muted">Doc/Cheque:</span> <b>${escapeHtml(it.numero_doc)}</b>` : ''}</div>
+              ${it.nota ? `<div><span class="muted">Nota:</span> ${escapeHtml(it.nota)}</div>` : ''}
+              ${isFuel ? `<div class="small muted">⚡ Sincronizado con <b>Combustible</b>: marcarlo pagado aquí actualiza también la guía/factura en Combustible.</div>` : ''}
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn btn-sm ${isPaid ? 'btn-outline' : 'btn-success'}" style="flex:1;" onclick="toggleFlujoPago('${safeId}')">
+                ${isPaid ? '↩️ Volver a Pendiente' : '✅ Marcar Pagado'}
+              </button>
+              ${!isFuel ? `
+                <button type="button" class="btn btn-sm btn-outline" onclick="openFlujoPagoModal('${safeId}')">✏️ Editar</button>
+                <button type="button" class="btn btn-sm btn-danger" onclick="deleteFlujoPagoItem('${safeId}')">🗑️</button>
+              ` : ''}
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    `;
+  });
+
+  if (filtered.length > visible.length) {
+    html += `
+      <button type="button" class="btn btn-outline btn-block" style="margin-top:8px;" onclick="showMoreFlujoItems()">
+        Mostrar más (${filtered.length - visible.length} restantes)
+      </button>
+    `;
+  }
+
+  container.innerHTML = html;
+}
+
+/* ---------- MODALES: SALDO BANCO, FACTURAS POR COBRAR, CREAR/EDITAR PAGO ---------- */
+
+function openFlujoBancoModal() {
+  const cur = state.flujo.dashboard?.resumen?.saldo_banco || 0;
+  const inp = document.getElementById('fbSaldoInput');
+  if (inp) inp.value = cur || '';
+  document.getElementById('flujoBancoModal').classList.add('open');
+  if (inp) setTimeout(() => inp.focus(), 120);
+}
+
+async function submitFlujoSaldoBanco() {
+  const val = Number(document.getElementById('fbSaldoInput')?.value || 0);
+  if (isNaN(val)) {
+    showToast('Ingresa un monto válido.', 'err');
+    return;
+  }
+  showLoader('Actualizando saldo banco...');
+  try {
+    const res = await apiCall('save_flujo_saldo_banco', { saldo_banco: Math.round(val) });
+    closeModal('flujoBancoModal');
+    if (state.flujo.dashboard && state.flujo.dashboard.resumen) {
+      const r = state.flujo.dashboard.resumen;
+      r.saldo_banco = res.saldo_banco;
+      r.saldo_banco_updated = res.saldo_banco_updated;
+      r.saldo_mes = r.facturas_por_cobrar + r.saldo_banco - r.total_por_pagar;
+      renderFlujoBalance();
+    } else {
+      await loadFlujoDashboard(false);
+    }
+    showToast('✅ Saldo banco actualizado.', 'ok');
+  } catch (err) {
+    showToast(err.message || 'No se pudo guardar el saldo.', 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+function openFlujoFacturasModal() {
+  const dash = state.flujo.dashboard;
+  if (!dash) return;
+  const list = dash.facturas_por_cobrar || [];
+  const sub = document.getElementById('flujoFacturasModalSub');
+  const box = document.getElementById('flujoFacturasModalList');
+
+  if (sub) {
+    sub.textContent = `Incluye ${list.length} factura(s) impaga(s) que vencen en ${dash.month} o meses anteriores — Total c/IVA: ${_flujoFmtMoney(dash.resumen.facturas_por_cobrar)}.`;
+  }
+  if (box) {
+    if (!list.length) {
+      box.innerHTML = '<p class="muted" style="margin:6px 0;">No hay facturas impagas vencidas o por vencer en este mes.</p>';
+    } else {
+      box.innerHTML = list.map((f) => {
+        const vStr = _flujoFmtDate(f.fecha_vencimiento) || _flujoFmtDate(f.fecha_factura) || '-';
+        const bCls = f.es_mes_anterior || (f.dias_para_vencer !== null && f.dias_para_vencer < 0)
+          ? 'badge-rojo'
+          : 'badge-warn';
+        return `
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; padding:9px 10px; border-radius:10px; background:#0b1220; border:1px solid var(--border);">
+            <div style="min-width:0;">
+              <div style="font-weight:700; font-size:13.5px;">Fact. ${escapeHtml(f.numero_factura)} — ${escapeHtml(f.cliente)}</div>
+              <div class="small muted" style="margin-top:2px;">
+                <span class="badge ${bCls}" style="font-size:10.5px;">Vence ${escapeHtml(vStr)}</span>
+                ${f.nota_cobranza ? ` · ${escapeHtml(f.nota_cobranza)}` : ''}
+              </div>
+            </div>
+            <div style="font-weight:800; font-size:14px; white-space:nowrap;">${_flujoFmtMoney(f.total_iva)}</div>
+          </div>
+        `;
+      }).join('');
+    }
+  }
+  document.getElementById('flujoFacturasModal').classList.add('open');
+}
+
+function openFlujoPagoModal(editId = '') {
+  const isEdit = Boolean(editId);
+  const item = isEdit
+    ? (state.flujo.dashboard?.items || []).find((x) => x.id === editId && x.origen === 'MANUAL')
+    : null;
+
+  document.getElementById('flujoPagoModalTitle').textContent = isEdit ? 'Editar Pago' : 'Agregar Pago / Cheque';
+  document.getElementById('fpId').value = item ? item.id : '';
+  document.getElementById('fpConcepto').value = item ? item.concepto : '';
+  document.getElementById('fpCategoria').value = item ? item.categoria : 'CHEQUE';
+  document.getElementById('fpMonto').value = item ? item.monto : '';
+  document.getElementById('fpFechaCobro').value = item ? (item.fecha_cobro || '') : todayIso();
+  document.getElementById('fpMedioPago').value = item ? (item.medio_pago || 'TRANSFERENCIA') : 'CHEQUE';
+  document.getElementById('fpNumeroDoc').value = item ? (item.numero_doc || '') : '';
+  document.getElementById('fpNota').value = item ? (item.nota || '') : '';
+  document.getElementById('fpCuotas').value = 1;
+
+  const cuotasWrap = document.getElementById('fpCuotasWrap');
+  const cuotasHint = document.getElementById('fpCuotasHint');
+  if (cuotasWrap) cuotasWrap.style.display = isEdit ? 'none' : 'flex';
+  if (cuotasHint) cuotasHint.style.display = isEdit ? 'none' : 'block';
+
+  document.getElementById('flujoPagoModal').classList.add('open');
+}
+
+async function submitFlujoPago() {
+  const concepto = (document.getElementById('fpConcepto')?.value || '').trim();
+  if (!concepto) {
+    showToast('Ingresa el concepto o detalle del pago.', 'err');
+    return;
+  }
+  const id = (document.getElementById('fpId')?.value || '').trim();
+  const payload = {
+    id,
+    mes: state.flujo.month || _flujoCurrentMonthIso(),
+    concepto,
+    categoria: document.getElementById('fpCategoria')?.value || 'OTRO',
+    monto: Number(document.getElementById('fpMonto')?.value) || 0,
+    fecha_cobro: document.getElementById('fpFechaCobro')?.value || '',
+    medio_pago: document.getElementById('fpMedioPago')?.value || 'TRANSFERENCIA',
+    numero_doc: (document.getElementById('fpNumeroDoc')?.value || '').trim(),
+    nota: (document.getElementById('fpNota')?.value || '').trim(),
+    cuotas: id ? 1 : (parseInt(document.getElementById('fpCuotas')?.value, 10) || 1)
+  };
+
+  showLoader(id ? 'Guardando cambios...' : 'Registrando pago...');
+  try {
+    const res = await apiCall('save_flujo_pago', payload);
+    closeModal('flujoPagoModal');
+    const msg = res.count > 1
+      ? `✅ Se crearon ${res.count} cuotas/cheques consecutivos.`
+      : (id ? '✅ Pago actualizado.' : '✅ Pago agregado al Flujo de Caja.');
+    showToast(msg, 'ok');
+    await loadFlujoDashboard(false);
+  } catch (err) {
+    showToast(err.message || 'Error al guardar el pago.', 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+async function toggleFlujoPago(itemId) {
+  const item = (state.flujo.dashboard?.items || []).find((x) => x.id === itemId);
+  if (!item) return;
+  const nextStatus = item.estado === 'PAGADO' ? 'PENDIENTE' : 'PAGADO';
+
+  showLoader(nextStatus === 'PAGADO' ? 'Marcando como pagado...' : 'Volviendo a pendiente...');
+  try {
+    await apiCall('toggle_flujo_pago_status', {
+      id: item.id,
+      origen: item.origen,
+      estado: nextStatus,
+      purchase_ids: item.purchase_ids || []
+    });
+    // Si era petróleo, invalidar caché de Combustible para que refleje el nuevo estado
+    if (item.origen === 'COMBUSTIBLE') {
+      state.fuel.dashboard = null;
+    }
+    showToast(nextStatus === 'PAGADO' ? `✅ "${item.concepto}" marcado pagado.` : `↩️ "${item.concepto}" vuelto a pendiente.`, 'ok');
+    await loadFlujoDashboard(false);
+  } catch (err) {
+    showToast(err.message || 'No se pudo actualizar el estado.', 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+async function deleteFlujoPagoItem(itemId) {
+  const item = (state.flujo.dashboard?.items || []).find((x) => x.id === itemId && x.origen === 'MANUAL');
+  if (!item) return;
+  if (!confirm(`¿Eliminar "${item.concepto}" (${_flujoFmtMoney(item.monto)}) del Flujo de Caja?`)) return;
+
+  showLoader('Eliminando pago...');
+  try {
+    await apiCall('delete_flujo_pago', { id: item.id });
+    showToast('🗑️ Pago eliminado.', 'ok');
+    await loadFlujoDashboard(false);
+  } catch (err) {
+    showToast(err.message || 'No se pudo eliminar el pago.', 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+async function loadFlujoFijosDelMes() {
+  const m = state.flujo.month || _flujoCurrentMonthIso();
+  if (!confirm(`¿Cargar tu plantilla de pagos fijos mensuales para ${m}? (No duplica los que ya estén creados en este mes)`)) return;
+  showLoader('Cargando pagos fijos del mes...');
+  try {
+    const res = await apiCall('load_flujo_fijos_mes', { mes: m });
+    if (res.added > 0) {
+      showToast(`⚡ Se agregaron ${res.added} pago(s) fijo(s) para ${m}.`, 'ok');
+    } else {
+      showToast(`Todos tus pagos fijos ya estaban cargados en ${m}.`, 'info');
+    }
+    await loadFlujoDashboard(false);
+  } catch (err) {
+    showToast(err.message || 'Error al cargar fijos del mes.', 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+/* ---------- PLANTILLA DE FIJOS MENSUALES ---------- */
+
+function renderFlujoPlantilla() {
+  const box = document.getElementById('flujoPlantillaList');
+  if (!box) return;
+  const list = state.flujo.plantillaDraft || [];
+  if (!list.length) {
+    box.innerHTML = '<p class="muted">Sin pagos fijos configurados. Toca "➕ Agregar" para crear uno.</p>';
+    return;
+  }
+
+  box.innerHTML = list.map((it, idx) => `
+    <div class="flujo-tpl-row">
+      <div class="field full">
+        <label>Concepto</label>
+        <input type="text" value="${escapeHtml(it.concepto || '')}" placeholder="Ej. Crédito camión" oninput="updateFlujoTplField(${idx}, 'concepto', this.value)" />
+      </div>
+      <div class="field">
+        <label>Categoría</label>
+        <select onchange="updateFlujoTplField(${idx}, 'categoria', this.value)">
+          ${['CREDITO', 'TARJETA', 'CHEQUE', 'TERCERO', 'IMPUESTOS', 'CHOFERES', 'OTRO'].map((k) => {
+            const m = FLUJO_CAT_META[k];
+            return `<option value="${k}" ${it.categoria === k ? 'selected' : ''}>${m.ico} ${m.lbl}</option>`;
+          }).join('')}
+        </select>
+      </div>
+      <div class="field">
+        <label>Día cobro (1-31)</label>
+        <input type="number" inputmode="numeric" min="0" max="31" value="${it.dia_cobro || ''}" placeholder="Ej. 10" oninput="updateFlujoTplField(${idx}, 'dia_cobro', parseInt(this.value, 10) || 0)" />
+      </div>
+      <div class="field">
+        <label>Monto ref. (0 = por definir)</label>
+        <input type="number" inputmode="numeric" value="${it.monto_ref || ''}" placeholder="0" oninput="updateFlujoTplField(${idx}, 'monto_ref', Number(this.value) || 0)" />
+      </div>
+      <div class="field" style="justify-content:flex-end;">
+        <label>&nbsp;</label>
+        <button type="button" class="btn btn-sm btn-danger" onclick="removeFlujoPlantillaRow(${idx})">🗑️ Quitar</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function updateFlujoTplField(idx, field, val) {
+  if (!state.flujo.plantillaDraft[idx]) return;
+  state.flujo.plantillaDraft[idx][field] = val;
+}
+
+function addFlujoPlantillaRow() {
+  state.flujo.plantillaDraft.push({
+    id: 'FIJO-' + Date.now(),
+    concepto: '',
+    categoria: 'CREDITO',
+    dia_cobro: 15,
+    monto_ref: 0,
+    medio_pago: 'TRANSFERENCIA',
+    nota: ''
+  });
+  renderFlujoPlantilla();
+}
+
+function removeFlujoPlantillaRow(idx) {
+  state.flujo.plantillaDraft.splice(idx, 1);
+  renderFlujoPlantilla();
+}
+
+async function saveFlujoPlantilla() {
+  const clean = (state.flujo.plantillaDraft || []).filter((x) => String(x.concepto || '').trim());
+  showLoader('Guardando plantilla de fijos...');
+  try {
+    const res = await apiCall('save_flujo_plantilla', { plantilla: clean });
+    state.flujo.plantillaDraft = (res.plantilla || []).map((x) => ({ ...x }));
+    if (state.flujo.dashboard) state.flujo.dashboard.plantilla = res.plantilla || [];
+    renderFlujoPlantilla();
+    showToast('✅ Plantilla de pagos fijos guardada.', 'ok');
+  } catch (err) {
+    showToast(err.message || 'No se pudo guardar la plantilla.', 'err');
   } finally {
     hideLoader();
   }

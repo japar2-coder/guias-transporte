@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=40" />
+  <link rel="stylesheet" href="./styles.css?v=41" />
 </head>
 <body>
   <header class="app-header">
@@ -78,6 +78,15 @@
           <div class="tile-body">
             <div class="tile-title">Insumos y Bodega <span id="homeInsumosAlertPill" class="badge badge-rojo" style="display:none; margin-left:6px; vertical-align:middle;"></span></div>
             <div class="tile-desc">Compras con IA, stock valorizado en bodega y kardex</div>
+          </div>
+          <div class="tile-arrow">›</div>
+        </button>
+
+        <button id="tile-flujo" class="module-tile tile-cyan" onclick="openModule('flujo')">
+          <div class="tile-icon">💵</div>
+          <div class="tile-body">
+            <div class="tile-title">Flujo de Caja</div>
+            <div class="tile-desc">Balance mensual, saldo banco, petróleo y pagos por cubrir</div>
           </div>
           <div class="tile-arrow">›</div>
         </button>
@@ -1076,6 +1085,71 @@
         </div>
       </div>
     </section>
+
+    <!-- ==================== MÓDULO 5: FLUJO DE CAJA (EXCLUSIVO ADMIN) ==================== -->
+    <section id="tab-flujo-caja" class="tab-panel">
+      <div class="card">
+        <div class="card-title" style="margin-bottom:8px;">
+          <span>💵 Balance del Mes</span>
+          <div class="flujo-month-bar">
+            <button type="button" class="btn btn-sm btn-outline" onclick="shiftFlujoMonth(-1)" title="Mes anterior">◀</button>
+            <input id="flujoMonthInput" type="month" class="flujo-month-input" onchange="onFlujoMonthChange()" />
+            <button type="button" class="btn btn-sm btn-outline" onclick="shiftFlujoMonth(1)" title="Mes siguiente">▶</button>
+            <button type="button" class="btn btn-sm btn-outline" onclick="loadFlujoDashboard(true)" title="Actualizar">🔄</button>
+          </div>
+        </div>
+
+        <div id="flujoBalanceCard" class="flujo-balance-box">
+          <p class="muted" style="margin:0;">Cargando flujo de caja...</p>
+        </div>
+
+        <div class="btn-row" style="margin-top:12px;">
+          <button type="button" class="btn btn-primary" style="flex:1;" onclick="openFlujoPagoModal()">➕ Agregar Pago / Cheque</button>
+          <button type="button" class="btn btn-outline" onclick="loadFlujoFijosDelMes()">⚡ Cargar Fijos</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Pagos por Cubrir</span>
+          <span id="flujoListCountBadge" class="badge badge-info">0 ítems</span>
+        </div>
+
+        <div class="fuel-filter-bar">
+          <div id="flujoFilterChips" class="chips" style="margin:0;">
+            <button type="button" class="chip active" data-filter="PENDIENTE" onclick="selectFlujoFilter('PENDIENTE')">Pendientes</button>
+            <button type="button" class="chip" data-filter="URGENTE" onclick="selectFlujoFilter('URGENTE')">🔴 Venc./≤5d</button>
+            <button type="button" class="chip" data-filter="PETROLEO" onclick="selectFlujoFilter('PETROLEO')">⛽ Petróleo</button>
+            <button type="button" class="chip" data-filter="CHEQUE" onclick="selectFlujoFilter('CHEQUE')">🧾 Cheques/Cuotas</button>
+            <button type="button" class="chip" data-filter="PAGADO" onclick="selectFlujoFilter('PAGADO')">✅ Pagados</button>
+            <button type="button" class="chip" data-filter="ALL" onclick="selectFlujoFilter('ALL')">Todos</button>
+          </div>
+          <div class="fuel-filter-row" style="grid-template-columns: minmax(0, 1fr);">
+            <input id="flujoSearchInput" type="text" placeholder="Buscar concepto, cheque, proveedor, nota..." oninput="renderFlujoPagosList()" />
+          </div>
+        </div>
+
+        <div id="flujoPagosList">
+          <p class="muted">Cargando pagos...</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-flujo-fijos" class="tab-panel">
+      <div class="card">
+        <div class="card-title">
+          <span>📋 Plantilla de Pagos Fijos Mensuales</span>
+          <button type="button" class="btn btn-sm btn-outline" onclick="addFlujoPlantillaRow()">➕ Agregar</button>
+        </div>
+        <p class="small muted" style="margin:0 0 12px;">
+          Define tus compromisos habituales de cada mes (créditos, TC, impuestos, choferes). Cuando presiones <b>⚡ Cargar Fijos</b> en Balance, se agregarán los que falten para ese mes sin duplicar.
+        </p>
+        <div id="flujoPlantillaList" style="display:flex; flex-direction:column; gap:10px;"></div>
+        <div class="btn-row" style="margin-top:14px;">
+          <button type="button" class="btn btn-success" style="flex:1;" onclick="saveFlujoPlantilla()">💾 Guardar Plantilla</button>
+        </div>
+      </div>
+    </section>
   </main>
 
   <!-- Bottom Navigation: Módulo Registro y Facturación -->
@@ -1147,6 +1221,18 @@
     <button class="nav-btn" data-tab="ins-movimientos" onclick="switchTab('ins-movimientos')">
       <span class="ico">📊</span>
       <span>Movimientos</span>
+    </button>
+  </nav>
+
+  <!-- Bottom Navigation: Módulo 5 Flujo de Caja -->
+  <nav id="nav-flujo" class="bottom-nav" style="display:none;">
+    <button class="nav-btn active" data-tab="flujo-caja" onclick="switchTab('flujo-caja')">
+      <span class="ico">💵</span>
+      <span>Balance y Pagos</span>
+    </button>
+    <button class="nav-btn" data-tab="flujo-fijos" onclick="switchTab('flujo-fijos')">
+      <span class="ico">📋</span>
+      <span>Fijos Mensuales</span>
     </button>
   </nav>
 
@@ -1667,6 +1753,111 @@
     </div>
   </div>
 
+  <!-- Modal: Editar Saldo Banco (Flujo de Caja) -->
+  <div id="flujoBancoModal" class="modal-backdrop" onclick="closeModal('flujoBancoModal')">
+    <div class="modal" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3>🏦 Actualizar Saldo Banco</h3>
+        <button class="close-x" onclick="closeModal('flujoBancoModal')">&times;</button>
+      </div>
+      <p class="small muted" style="margin:0 0 10px;">
+        Ingresa el saldo actual disponible en tu cuenta bancaria (sin puntos ni signos). Se guarda en tu planilla y actualiza el Saldo Mes al instante.
+      </p>
+      <div class="form-grid">
+        <div class="field full">
+          <label>Saldo actual en banco (CLP) *</label>
+          <input id="fbSaldoInput" type="number" inputmode="numeric" placeholder="Ej. 5283279" />
+        </div>
+      </div>
+      <div class="btn-row" style="margin-top:14px;">
+        <button class="btn btn-success" style="flex:1;" onclick="submitFlujoSaldoBanco()">💾 Guardar Saldo</button>
+        <button class="btn btn-outline" onclick="closeModal('flujoBancoModal')">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Crear / Editar Pago en Flujo de Caja -->
+  <div id="flujoPagoModal" class="modal-backdrop" onclick="closeModal('flujoPagoModal')">
+    <div class="modal" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 id="flujoPagoModalTitle">Agregar Pago / Cheque</h3>
+        <button class="close-x" onclick="closeModal('flujoPagoModal')">&times;</button>
+      </div>
+      <input type="hidden" id="fpId" />
+      <div class="form-grid">
+        <div class="field full">
+          <label>Concepto / Detalle *</label>
+          <input id="fpConcepto" type="text" placeholder="Ej. Repuestos Gabriel, Crédito camión, Saldo Daniel" />
+        </div>
+        <div class="field">
+          <label>Categoría</label>
+          <select id="fpCategoria">
+            <option value="CHEQUE">🧾 Cheque / Repuestos</option>
+            <option value="CREDITO">🏦 Crédito / Cuota</option>
+            <option value="TARJETA">💳 Tarjeta de Crédito</option>
+            <option value="TERCERO">🤝 Saldo Tercero / Socio</option>
+            <option value="IMPUESTOS">🏛️ Impuestos</option>
+            <option value="CHOFERES">👷 Choferes</option>
+            <option value="OTRO">📌 Otro</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Monto (CLP) — 0 si por definir</label>
+          <input id="fpMonto" type="number" inputmode="numeric" placeholder="Ej. 1338050" />
+        </div>
+        <div class="field">
+          <label>Fecha de cobro / vencimiento</label>
+          <input id="fpFechaCobro" type="date" />
+        </div>
+        <div class="field">
+          <label>Medio de pago</label>
+          <select id="fpMedioPago">
+            <option value="TRANSFERENCIA">Transferencia</option>
+            <option value="CHEQUE">Cheque</option>
+            <option value="TARJETA">Tarjeta</option>
+            <option value="EFECTIVO">Efectivo</option>
+            <option value="OTRO">Otro</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>N° Cheque / Factura / Ref.</label>
+          <input id="fpNumeroDoc" type="text" placeholder="Ej. 458912" />
+        </div>
+        <div class="field" id="fpCuotasWrap">
+          <label>Repetir en cuotas/cheques</label>
+          <input id="fpCuotas" type="number" inputmode="numeric" min="1" max="24" value="1" />
+        </div>
+        <div class="field full">
+          <label>Nota (opcional)</label>
+          <input id="fpNota" type="text" placeholder="Ej. Factura repuestos frenos, 3 cheques a 30/60/90d" />
+        </div>
+      </div>
+      <div id="fpCuotasHint" class="small muted" style="margin-top:6px;">
+        Si ingresas más de 1 cuota/cheque, se crearán automáticamente mes a mes (y si el N° de cheque es numérico, avanzará correlativo).
+      </div>
+      <div class="btn-row" style="margin-top:14px;">
+        <button class="btn btn-primary" style="flex:1;" onclick="submitFlujoPago()">💾 Guardar</button>
+        <button class="btn btn-outline" onclick="closeModal('flujoPagoModal')">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Detalle Facturas por Cobrar incluidas en el Balance -->
+  <div id="flujoFacturasModal" class="modal-backdrop" onclick="closeModal('flujoFacturasModal')">
+    <div class="modal" style="max-width:540px;" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3>📥 Facturas por Cobrar del Mes</h3>
+        <button class="close-x" onclick="closeModal('flujoFacturasModal')">&times;</button>
+      </div>
+      <p id="flujoFacturasModalSub" class="small muted" style="margin:0 0 10px;"></p>
+      <div id="flujoFacturasModalList" style="max-height:55vh; overflow-y:auto; display:flex; flex-direction:column; gap:8px;"></div>
+      <div class="btn-row" style="margin-top:14px;">
+        <button class="btn btn-primary" style="flex:1;" onclick="closeModal('flujoFacturasModal'); switchTab('pagos');">💰 Ir a Cobranzas</button>
+        <button class="btn btn-outline" onclick="closeModal('flujoFacturasModal')">Cerrar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Loader & Toast -->
   <div id="loaderOverlay" class="loader-overlay">
     <div class="spinner"></div>
@@ -1674,6 +1865,6 @@
   </div>
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=40"></script>
+  <script src="./app.js?v=41"></script>
 </body>
 </html>
