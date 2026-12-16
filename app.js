@@ -26,6 +26,7 @@ const state = {
   selectedClientFilter: null,
   selectedPendingRows: new Set(),
   lastInvoiceResult: null,
+  capturedSiiPdf: null, // { base64, filename, sizeBytes, folio }
   // Etapa 3
   invoicedGroups: [],
   reparosLog: [],
@@ -2446,6 +2447,129 @@ async function submitEditPending() {
   }
 }
 
+function base64ToUint8Array(base64) {
+  const bin = atob(String(base64 || ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+async function extractFolioFromSiiPdfBytes(uint8Array) {
+  try {
+    const pdfjsLib = await ensurePdfJsLoaded();
+    const pdf = await pdfjsLib.getDocument({ data: uint8Array.slice() }).promise;
+    const page = await pdf.getPage(1);
+    const tc = await page.getTextContent();
+    const text = (tc.items || []).map((it) => it.str || '').join(' ').replace(/\s+/g, ' ');
+    const patterns = [
+      /FACTURA\s+ELECTR[OÓ]NICA[\s\S]{0,60}?N[°ºo]?\s*(\d{1,10})\b/i,
+      /NOTA\s+DE\s+CR[EÉ]DITO[\s\S]{0,60}?N[°ºo]?\s*(\d{1,10})\b/i,
+      /N[°º]\s*(\d{1,10})\b/i,
+      /Folio\s*[:#N°º]*\s*(\d{1,10})\b/i
+    ];
+    for (const re of patterns) {
+      const m = text.match(re);
+      if (m && m[1]) return m[1].replace(/^0+/, '') || m[1];
+    }
+  } catch {
+    // Silencioso si PDF.js no está disponible offline
+  }
+  return '';
+}
+
+function renderCapturedSiiPdfBanner() {
+  const banner = document.getElementById('invPdfCapturedBanner');
+  const textEl = document.getElementById('invPdfCapturedText');
+  const fileInput = document.getElementById('invPdfInput');
+  if (!banner || !textEl) return;
+
+  const cap = state.capturedSiiPdf;
+  if (!cap || !cap.base64) {
+    banner.style.display = 'none';
+    if (fileInput) fileInput.style.display = '';
+    return;
+  }
+
+  const kb = Math.max(1, Math.round((cap.sizeBytes || Math.round(cap.base64.length * 0.75)) / 1024));
+  const label = cap.folio ? `Fact ${cap.folio}` : (cap.filename || 'Factura SII');
+  textEl.innerHTML = `✅ <b>PDF recibido directo del SII</b> (${escapeHtml(label)} · ${kb} KB) — sin descargar al PC`;
+  banner.style.display = 'flex';
+  if (fileInput) fileInput.style.display = 'none';
+}
+
+function clearCapturedSiiPdf() {
+  state.capturedSiiPdf = null;
+  renderCapturedSiiPdfBanner();
+}
+
+async function handleManualInvPdfSelected(inputEl) {
+  const file = inputEl && inputEl.files && inputEl.files[0];
+  if (!file) return;
+  if (state.capturedSiiPdf) clearCapturedSiiPdf();
+
+  const numInput = document.getElementById('invNumInput');
+  if (numInput && !numInput.value.trim()) {
+    try {
+      const buf = await file.arrayBuffer();
+      const folio = await extractFolioFromSiiPdfBytes(new Uint8Array(buf));
+      if (folio && !numInput.value.trim()) {
+        numInput.value = folio;
+        if (typeof updateInvoicePreview === 'function') updateInvoicePreview();
+        showToast(`N° Factura ${folio} detectado automáticamente desde el PDF.`, 'ok');
+      }
+    } catch {
+      // No bloquear selección manual
+    }
+  }
+}
+
+async function applyCapturedSiiPdfFromExtension(payload) {
+  if (!payload || !payload.base64Pdf) return;
+  let folio = String(payload.folio || '').trim();
+  if (!folio) {
+    folio = await extractFolioFromSiiPdfBytes(base64ToUint8Array(payload.base64Pdf));
+  }
+
+  state.capturedSiiPdf = {
+    base64: payload.base64Pdf,
+    filename: payload.filename || (folio ? `Factura_SII_${folio}.pdf` : 'Factura_SII.pdf'),
+    sizeBytes: Number(payload.sizeBytes) || Math.round(payload.base64Pdf.length * 0.75),
+    folio
+  };
+
+  const fileInput = document.getElementById('invPdfInput');
+  if (fileInput) fileInput.value = '';
+
+  const numInput = document.getElementById('invNumInput');
+  if (numInput && folio) {
+    numInput.value = folio;
+    if (typeof updateInvoicePreview === 'function') updateInvoicePreview();
+  }
+
+  renderCapturedSiiPdfBanner();
+
+  const invSection = document.getElementById('invPdfCapturedBanner');
+  if (invSection && invSection.offsetParent !== null) {
+    invSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
+  showToast(
+    `📄 PDF del SII recibido en memoria${folio ? ' (Fact ' + folio + ')' : ''}. Listo para cerrar factura.`,
+    'ok'
+  );
+}
+
+window.addEventListener('message', (event) => {
+  if (event.source !== window || !event.data) return;
+  if (event.data.source === 'stp-sii-extension' && event.data.type === 'SII_PDF_CAPTURED') {
+    applyCapturedSiiPdfFromExtension(event.data.payload);
+  }
+});
+
+// Avisar a pwa_bridge.js si ya existe un PDF recién capturado esperando
+setTimeout(() => {
+  window.postMessage({ source: 'stp-pwa', type: 'PWA_READY_FOR_SII_PDF' }, '*');
+}, 400);
+
 async function finalizeInvoice() {
   const selected = state.pendingTrips.filter((t) => state.selectedPendingRows.has(t.row_num));
   if (!selected.length) {
@@ -2467,8 +2591,8 @@ async function finalizeInvoice() {
 
   showLoader('Actualizando Registro Viajes, armando PDF de guías y creando borrador en Gmail...');
   try {
-    let pdfBase64 = null;
-    if (pdfFile) {
+    let pdfBase64 = state.capturedSiiPdf ? state.capturedSiiPdf.base64 : null;
+    if (!pdfBase64 && pdfFile) {
       pdfBase64 = await readFileAsBase64(pdfFile);
     }
 
@@ -2504,6 +2628,7 @@ async function finalizeInvoice() {
 
     document.getElementById('invNumInput').value = '';
     document.getElementById('invPdfInput').value = '';
+    clearCapturedSiiPdf();
     state.invoicedGroups = []; // refrescar pestaña 3
     showToast(`Factura ${invNum} cerrada y borrador listo.`, 'ok');
 
