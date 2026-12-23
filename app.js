@@ -1513,23 +1513,32 @@ function updateExtractedDeposito(idx, val, selectEl) {
 }
 
 function getAllCamionPlatesOptions() {
+  const trailerSet = new Set();
+  (state.catalog.flota_empresas || []).forEach((f) => {
+    const te = String(f.tipo_equipo || '').trim().toUpperCase();
+    if (te === 'SEMIRREMOLQUE' || te === 'RAMPLA') {
+      const p = String(f.patente || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+      if (p) trailerSet.add(p);
+    }
+  });
   const ordered = [];
   const seen = new Set();
   const add = (raw) => {
     const p = String(raw || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
-    if (!p || seen.has(p)) return;
+    if (!p || seen.has(p) || trailerSet.has(p)) return;
     seen.add(p);
     ordered.push(p);
   };
-  // 1. Flota propia primero
+  // 1. Flota propia primero (solo camiones)
   (state.catalog.flota_propia && state.catalog.flota_propia.length
     ? state.catalog.flota_propia
     : ['DKXP21', 'DKXP22', 'BBPS68', 'YW8114']
   ).forEach(add);
-  // 2. Camiones registrados en App_Flota_Empresas (excluyendo semirremolques)
+  // 2. Camiones registrados en App_Flota_Empresas (excluyendo semirremolques/ramplas e inactivos)
   (state.catalog.flota_empresas || []).forEach((f) => {
-    const tipo = String(f.tipo || f.tipo_equipo || '').trim().toUpperCase();
-    if (tipo === 'SEMIRREMOLQUE' || tipo === 'RAMPLA') return;
+    if (f.activo === 'NO') return;
+    const te = String(f.tipo_equipo || 'CAMION').trim().toUpperCase();
+    if (te === 'SEMIRREMOLQUE' || te === 'RAMPLA') return;
     add(f.patente);
   });
   // 3. Patentes extras guardadas localmente en este dispositivo
