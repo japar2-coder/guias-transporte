@@ -985,7 +985,7 @@ async function saveClientConfigs() {
 }
 
 /* ========================= COMPRESIÓN DE FOTOS ========================= */
-function compressImage(file, maxDim = 1800, quality = 0.84) {
+function compressImage(file, maxDim = 1500, quality = 0.80) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error('No se pudo leer la imagen.'));
@@ -1053,7 +1053,7 @@ function ensurePdfJsLoaded() {
   return _pdfJsPromise;
 }
 
-async function renderPdfFileToJpegs(file, maxDim = 1800, quality = 0.86) {
+async function renderPdfFileToJpegs(file, maxDim = 1500, quality = 0.82) {
   const pdfjsLib = await ensurePdfJsLoaded();
   const buf = await file.arrayBuffer();
   const pdf = await pdfjsLib.getDocument({ data: new Uint8Array(buf) }).promise;
@@ -1195,7 +1195,10 @@ function clearPhotoQueue() {
 async function analyzePhotos() {
   if (!state.photoQueue.length) return;
   document.getElementById('stage1Success').style.display = 'none';
-  showLoader(`Analizando ${state.photoQueue.length} foto(s) con Gemini IA...`);
+  const totalPhotos = state.photoQueue.length;
+  const tStart = Date.now();
+  const CHUNK_SIZE = 5;
+
   try {
     const photosPayload = state.photoQueue.map((p, idx) => ({
       name: `${String(idx + 1).padStart(2, '0')}_${p.name}`,
@@ -1203,10 +1206,64 @@ async function analyzePhotos() {
       base64: p.base64
     }));
 
-    const res = await apiCall('process_photos', {
-      photos: photosPayload,
-      check_duplicates: true
-    });
+    let res = null;
+    let preferredModel = '';
+    let totalReforzadas = 0;
+    const modelosUsados = new Set();
+
+    try {
+      const allExtracciones = [];
+      const totalChunks = Math.ceil(photosPayload.length / CHUNK_SIZE);
+
+      for (let c = 0; c < totalChunks; c++) {
+        const from = c * CHUNK_SIZE;
+        const to = Math.min(from + CHUNK_SIZE, photosPayload.length);
+        const chunk = photosPayload.slice(from, to);
+
+        if (totalChunks > 1) {
+          showLoader(`Analizando lote ${c + 1} de ${totalChunks} (fotos ${from + 1}–${to} de ${totalPhotos}) con Gemini IA...`);
+        } else {
+          showLoader(`Analizando ${totalPhotos} foto(s) con Gemini IA...`);
+        }
+
+        const chunkRes = await apiCall('extract_photos_chunk', {
+          photos: chunk,
+          preferred_model: preferredModel
+        });
+
+        const chunkExts = chunkRes.extracciones || [];
+        chunkExts.forEach((doc, localIdx) => {
+          doc.indice_imagen = from + localIdx + 1;
+          allExtracciones.push(doc);
+        });
+
+        if (chunkRes.modelo_usado) {
+          preferredModel = chunkRes.modelo_usado;
+          modelosUsados.add(chunkRes.modelo_usado);
+        }
+        totalReforzadas += Number(chunkRes.reforzadas_flash || 0);
+      }
+
+      showLoader(`Cuadrando ${totalPhotos} foto(s) y verificando duplicados...`);
+      res = await apiCall('build_trips_from_extractions', {
+        extracciones: allExtracciones,
+        check_duplicates: true
+      });
+    } catch (chunkErr) {
+      // Respaldo automático si Apps Script aún no fue re-desplegado con extract_photos_chunk
+      const msg = String(chunkErr && chunkErr.message || '');
+      if (msg.includes('Acción desconocida') || msg.includes('desconocida')) {
+        showLoader(`Analizando ${totalPhotos} foto(s) con Gemini IA...`);
+        res = await apiCall('process_photos', {
+          photos: photosPayload,
+          check_duplicates: true
+        });
+        if (res.modelo_usado) modelosUsados.add(res.modelo_usado);
+        totalReforzadas += Number(res.reforzadas_flash || 0);
+      } else {
+        throw chunkErr;
+      }
+    }
 
     // Mapear nombres enviados de vuelta al dataUrl local para vista previa
     const idToPhoto = {};
@@ -1223,7 +1280,13 @@ async function analyzePhotos() {
     renderExtractedTrips();
     document.getElementById('extractedSection').style.display = 'block';
     document.getElementById('extractedSection').scrollIntoView({ behavior: 'smooth' });
-    showToast(`Listo: ${state.extractedTrips.length} viaje(s) detectado(s).`, 'ok');
+
+    const elapsedSec = Math.max(1, Math.round((Date.now() - tStart) / 1000));
+    const modelLabel = Array.from(modelosUsados).join(', ');
+    const extraParts = [`${elapsedSec}s`];
+    if (modelLabel) extraParts.push(modelLabel);
+    if (totalReforzadas > 0) extraParts.push(`${totalReforzadas} reforz. Flash`);
+    showToast(`Listo: ${state.extractedTrips.length} viaje(s) (${extraParts.join(' · ')}).`, 'ok');
   } catch (err) {
     showToast(err.message, 'err');
   } finally {
