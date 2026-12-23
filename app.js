@@ -1251,8 +1251,8 @@ async function analyzePhotos() {
       });
     } catch (chunkErr) {
       // Respaldo automático si Apps Script aún no fue re-desplegado con extract_photos_chunk
-      const msg = String(chunkErr && chunkErr.message || '');
-      if (msg.includes('Acción desconocida') || msg.includes('desconocida')) {
+      const msg = String(chunkErr && chunkErr.message || '').toLowerCase();
+      if (msg.includes('no reconocida') || msg.includes('desconocida')) {
         showLoader(`Analizando ${totalPhotos} foto(s) con Gemini IA...`);
         res = await apiCall('process_photos', {
           photos: photosPayload,
