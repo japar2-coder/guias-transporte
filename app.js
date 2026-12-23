@@ -1909,13 +1909,35 @@ function formatGuiaLineSii(t) {
   return cont ? `GUIA ${guia} ${cont}` : `GUIA ${guia}`;
 }
 
-function formatGuiaCompactSii(t, dropDot) {
+function formatGuiaCompactSii(t, style) {
   const guia = String(t.numero_guia || 'S/N').trim();
   const cleaned = String(t.contenedor || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
   const m = cleaned.match(/^([A-Z]{4})(\d{6})(\d)$/);
   const cont = m ? `${m[1]}${m[2]}-${m[3]}` : formatContainerSii(t.contenedor || '').replace(/\s+/g, '');
-  const pref = dropDot ? 'G' : 'G.';
+  let pref = 'G.';
+  if (style === true || style === 'G') pref = 'G';
+  else if (style === 'none') pref = '';
   return cont ? `${pref}${guia} ${cont}` : `${pref}${guia}`;
+}
+
+// Ancho proporcional real en fuente Helvetica (unidades AFM/1000) usada por el PDF del SII.
+// Calibrado con PDFs reales del SII: la columna Descripción admite ~24.250 u (usamos 23.800 u de margen seguro).
+const SII_HELVETICA_WIDTHS = {
+  ' ': 278, '.': 278, '/': 278, '-': 333, ':': 278, ',': 278,
+  '0': 556, '1': 556, '2': 556, '3': 556, '4': 556, '5': 556, '6': 556, '7': 556, '8': 556, '9': 556,
+  A: 667, B: 667, C: 722, D: 722, E: 667, F: 611, G: 778, H: 722, I: 278, J: 500,
+  K: 667, L: 556, M: 833, N: 722, O: 778, P: 667, Q: 778, R: 722, S: 667, T: 611,
+  U: 722, V: 667, W: 944, X: 667, Y: 667, Z: 611
+};
+const MAX_SII_PDF_LINE_WIDTH = 23800;
+
+function siiPdfHelveticaWidth(str) {
+  let w = 0;
+  const s = String(str || '').toUpperCase();
+  for (let i = 0; i < s.length; i++) {
+    w += SII_HELVETICA_WIDTHS[s[i]] || 667;
+  }
+  return w;
 }
 
 // Replica exacta de validaFacEx.js del portal SII (MAX_LIN_IMP = 18 => tope 17 líneas impresas)
@@ -1961,34 +1983,44 @@ function buildGrupalDescriptionSii(items, hasEstadias) {
     return { text: normal, compacted: false, label: '1 por línea', siiLines: normalLines };
   }
 
-  // Nivel 2: exactamente 2 guías por línea (<= 45 chars por renglón para que calce en el PDF SII)
-  const pairs = [];
-  for (let i = 0; i < items.length; i += 2) {
-    if (i + 1 < items.length) {
-      let a = formatGuiaCompactSii(items[i].trip, false);
-      let b = formatGuiaCompactSii(items[i + 1].trip, false);
-      let line = `${a} / ${b}`;
-      if (line.length > 45) {
-        a = formatGuiaCompactSii(items[i].trip, true);
-        b = formatGuiaCompactSii(items[i + 1].trip, true);
-        line = `${a} / ${b}`;
+  // Nivel 2: exactamente 2 guías por línea, eligiendo el estilo uniforme más legible
+  // que garantice que TODAS las filas quepan en el ancho real Helvetica del PDF del SII (y <= 45 chars).
+  const tiers = [
+    { style: 'G.', sep: ' / ' },
+    { style: 'G', sep: ' / ' },
+    { style: 'G', sep: '/' },
+    { style: 'none', sep: '/' }
+  ];
+
+  let chosenPairs = null;
+  for (const tier of tiers) {
+    const candidate = [];
+    let allFit = true;
+    for (let i = 0; i < items.length; i += 2) {
+      if (i + 1 < items.length) {
+        const a = formatGuiaCompactSii(items[i].trip, tier.style);
+        const b = formatGuiaCompactSii(items[i + 1].trip, tier.style);
+        const line = `${a}${tier.sep}${b}`;
+        if (line.length > 45 || siiPdfHelveticaWidth(line) > MAX_SII_PDF_LINE_WIDTH) {
+          allFit = false;
+        }
+        candidate.push(line);
+      } else {
+        candidate.push(formatGuiaCompactSii(items[i].trip, tier.style));
       }
-      if (line.length > 45) {
-        line = `${a}/${b}`;
-      }
-      pairs.push(line);
-    } else {
-      pairs.push(formatGuiaCompactSii(items[i].trip, false));
     }
+    chosenPairs = candidate;
+    if (allFit) break;
   }
-  const paired = pairs.join('\n');
+
+  const paired = (chosenPairs || []).join('\n');
   const pairedLines = siiCalcTotalPrintedLines(nItems, [paired]);
   if (pairedLines <= 17) {
     return { text: paired, compacted: true, label: '2 por línea (auto SII)', siiLines: pairedLines };
   }
 
   // Nivel 3 (17+ guías): bloque continuo sin saltos de línea
-  const flat = items.map((x) => formatGuiaCompactSii(x.trip, false)).join(' / ');
+  const flat = items.map((x) => formatGuiaCompactSii(x.trip, 'G')).join(' / ');
   const flatLines = siiCalcTotalPrintedLines(nItems, [flat]);
   return { text: flat, compacted: true, label: 'bloque continuo (auto SII)', siiLines: flatLines };
 }
