@@ -10,6 +10,7 @@ const state = {
   catalog: {
     clientes: [],
     choferes: [],
+    choferes_config: [],
     depositos: [],
     flota_propia: [],
     flota_empresas: [],
@@ -33,6 +34,11 @@ const state = {
   invFilterMonth: 'ALL',
   invLimit: 10,
   invExpanded: new Set(),
+  // Ajustes: Choferes
+  choferesFilter: 'TODOS',
+  choferesSearch: '',
+  choferesLimit: 10,
+  choferesExpanded: new Set(),
   reparosLimit: 10,
   reparosExpanded: new Set(),
   clientsExpanded: new Set(),
@@ -474,9 +480,9 @@ function applyPermissionsUI() {
     b.style.display = canEditIns ? 'inline-flex' : 'none';
   });
 
-  // Navegación Ajustes (solo Admin ve Clientes, Flota y Usuarios)
+  // Navegación Ajustes (solo Admin ve Clientes, Flota, Choferes y Usuarios)
   const navAj = document.getElementById('nav-ajustes');
-  ['ajustes-clientes', 'ajustes-flota', 'ajustes-usuarios'].forEach((t) => {
+  ['ajustes-clientes', 'ajustes-flota', 'ajustes-choferes', 'ajustes-usuarios'].forEach((t) => {
     const b = document.querySelector(`#nav-ajustes .nav-btn[data-tab="${t}"]`);
     if (b) b.style.display = admin ? 'flex' : 'none';
   });
@@ -633,7 +639,7 @@ function switchTab(tabName) {
     openModule('ajustes');
     return;
   }
-  if (!isAdmin() && (tabName === 'ajustes-clientes' || tabName === 'ajustes-flota' || tabName === 'ajustes-usuarios' || tabName.startsWith('flujo-'))) {
+  if (!isAdmin() && (tabName === 'ajustes-clientes' || tabName === 'ajustes-flota' || tabName === 'ajustes-choferes' || tabName === 'ajustes-usuarios' || tabName.startsWith('flujo-'))) {
     tabName = tabName.startsWith('flujo-') ? 'inicio' : 'ajustes-conexion';
   }
   const navFact = document.getElementById('nav-facturacion');
@@ -815,6 +821,7 @@ async function testConnection(silent = false) {
     `;
     renderClientConfigs();
     renderFlotaConfigs();
+    renderChoferesConfig();
     renderUsersConfig();
     populateFuelTruckSelects();
     populateMaintTruckSelects();
@@ -1437,7 +1444,17 @@ function renderTripCardHtml(t, idx) {
         </div>
         <div class="field">
           <label>Patente Camión</label>
-          <input type="text" value="${escapeHtml(t.camion || '')}" oninput="updateExtractedPlate(${idx}, this.value, false)" onchange="updateExtractedPlate(${idx}, this.value, true)" />
+          <select onchange="updateExtractedPlateSelect(${idx}, this.value, this)">
+            ${(() => {
+              const cur = String(t.camion || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+              const base = getAllCamionPlatesOptions();
+              if (cur && !base.includes(cur)) base.unshift(cur);
+              const opts = [`<option value="">(Seleccionar)</option>`]
+                .concat(base.map((p) => `<option value="${escapeHtml(p)}" ${cur === p ? 'selected' : ''}>${escapeHtml(p)}</option>`))
+                .concat([`<option value="__OTRO__">➕ Otra patente (escribir)...</option>`]);
+              return opts.join('');
+            })()}
+          </select>
         </div>
         <div class="field">
           <label>Chofer</label>
@@ -1493,6 +1510,64 @@ function updateExtractedDeposito(idx, val, selectEl) {
   }
   state.extractedTrips[idx].deposito_raw = finalVal;
   state.extractedTrips[idx].deposito = finalVal;
+}
+
+function getAllCamionPlatesOptions() {
+  const ordered = [];
+  const seen = new Set();
+  const add = (raw) => {
+    const p = String(raw || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    if (!p || seen.has(p)) return;
+    seen.add(p);
+    ordered.push(p);
+  };
+  // 1. Flota propia primero
+  (state.catalog.flota_propia && state.catalog.flota_propia.length
+    ? state.catalog.flota_propia
+    : ['DKXP21', 'DKXP22', 'BBPS68', 'YW8114']
+  ).forEach(add);
+  // 2. Camiones registrados en App_Flota_Empresas (excluyendo semirremolques)
+  (state.catalog.flota_empresas || []).forEach((f) => {
+    const tipo = String(f.tipo || f.tipo_equipo || '').trim().toUpperCase();
+    if (tipo === 'SEMIRREMOLQUE' || tipo === 'RAMPLA') return;
+    add(f.patente);
+  });
+  // 3. Patentes extras guardadas localmente en este dispositivo
+  try {
+    const saved = JSON.parse(localStorage.getItem('stp_extra_plates') || '[]');
+    if (Array.isArray(saved)) saved.forEach(add);
+  } catch {}
+  // 4. Patentes frecuentes vistas en viajes pendientes
+  (state.pendingTrips || []).forEach((t) => add(t.camion));
+  return ordered;
+}
+
+function rememberExtraPlate(plate) {
+  const p = String(plate || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  if (!p) return;
+  try {
+    const saved = JSON.parse(localStorage.getItem('stp_extra_plates') || '[]');
+    const list = Array.isArray(saved) ? saved : [];
+    if (!list.includes(p)) {
+      list.push(p);
+      localStorage.setItem('stp_extra_plates', JSON.stringify(list.slice(-30)));
+    }
+  } catch {}
+}
+
+function updateExtractedPlateSelect(idx, val, selectEl) {
+  if (val === '__OTRO__') {
+    const custom = prompt('Escribe la patente del camión (ej. ABCD12):');
+    const clean = String(custom || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    if (clean) {
+      rememberExtraPlate(clean);
+      updateExtractedPlate(idx, clean, true);
+      return;
+    }
+    if (selectEl) selectEl.value = String(state.extractedTrips[idx].camion || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    return;
+  }
+  updateExtractedPlate(idx, val, true);
 }
 
 function updateExtractedPlate(idx, val, shouldRender) {
@@ -2443,7 +2518,7 @@ function openEditPendingModal(rowNum) {
   document.getElementById('epValor').value = t.valor_neto || '';
   document.getElementById('epColJ').value = t.detalle_col_j || '';
   document.getElementById('epColL').value = t.detalle_col_l || '';
-  document.getElementById('epCamion').value = t.camion || '';
+  populateEpCamionSelect(t.camion || '');
   populateEpChoferSelect(t.chofer || '');
   document.getElementById('epAddPhotos').value = '';
   document.getElementById('editPendingModal').classList.add('open');
@@ -2468,6 +2543,35 @@ function handleEpClienteChange(sel) {
     const custom = prompt('Escribe el nombre del cliente:');
     if (custom && custom.trim()) {
       populateEpClienteSelect(custom.trim().toUpperCase());
+      return;
+    }
+    sel.value = sel.dataset.prev || '';
+    return;
+  }
+  sel.dataset.prev = sel.value;
+}
+
+function populateEpCamionSelect(currentVal) {
+  const sel = document.getElementById('epCamion');
+  if (!sel) return;
+  const cur = String(currentVal || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+  const base = getAllCamionPlatesOptions();
+  if (cur && !base.includes(cur)) base.unshift(cur);
+  sel.innerHTML = [`<option value="">(Seleccionar)</option>`]
+    .concat(base.map((p) => `<option value="${escapeHtml(p)}" ${cur === p ? 'selected' : ''}>${escapeHtml(p)}</option>`))
+    .concat([`<option value="__OTRO__">➕ Otra patente (escribir)...</option>`])
+    .join('');
+  sel.dataset.prev = cur;
+}
+
+function handleEpCamionChange(sel) {
+  if (!sel) return;
+  if (sel.value === '__OTRO__') {
+    const custom = prompt('Escribe la patente del camión (ej. ABCD12):');
+    const clean = String(custom || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    if (clean) {
+      rememberExtraPlate(clean);
+      populateEpCamionSelect(clean);
       return;
     }
     sel.value = sel.dataset.prev || '';
@@ -3494,10 +3598,316 @@ async function saveFlotaConfigs() {
     const res = await apiCall('save_flota_empresas', { flota_empresas: valid });
     state.catalog.flota_empresas = res.flota_empresas || valid;
     renderFlotaConfigs();
+    renderChoferesConfig();
     populateFuelTruckSelects();
     populateMaintTruckSelects();
     renderFuelPurchaseItems();
     showToast('Flota y empresas guardadas en App_Flota_Empresas.', 'ok');
+  } catch (err) {
+    showToast(err.message, 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+/* ========================= AJUSTES: CHOFERES ========================= */
+
+function _formatRutInput(raw) {
+  const clean = String(raw || '').toUpperCase().replace(/[^0-9K]/g, '');
+  if (clean.length < 2) return clean;
+  const body = clean.slice(0, -1).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  const dv = clean.slice(-1);
+  return `${body}-${dv}`;
+}
+
+function setChoferesFilter(val) {
+  state.choferesFilter = val || 'TODOS';
+  state.choferesLimit = 10;
+  document.querySelectorAll('#choferFilterChips .chip').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.filter === state.choferesFilter);
+  });
+  renderChoferesConfig();
+}
+
+function onChoferesSearch(val) {
+  state.choferesSearch = String(val || '').trim().toLowerCase();
+  state.choferesLimit = 10;
+  renderChoferesConfig();
+}
+
+function showMoreChoferes() {
+  state.choferesLimit += 10;
+  renderChoferesConfig();
+}
+
+function toggleChoferCard(idx) {
+  if (state.choferesExpanded.has(idx)) {
+    state.choferesExpanded.delete(idx);
+  } else {
+    state.choferesExpanded.add(idx);
+  }
+  renderChoferesConfig();
+}
+
+function updateChoferField(idx, field, val) {
+  const list = state.catalog.choferes_config || [];
+  if (!list[idx]) return;
+  if (field === 'alias') {
+    list[idx].alias = String(val || '').trim().toUpperCase();
+  } else if (field === 'rut') {
+    list[idx].rut = _formatRutInput(val);
+  } else if (field === 'patente_asignada') {
+    list[idx].patente_asignada = String(val || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+  } else {
+    list[idx][field] = String(val || '').trim();
+  }
+}
+
+function renderChoferesConfig() {
+  const container = document.getElementById('choferesConfigList');
+  const moreWrap = document.getElementById('choferesMoreWrap');
+  if (!container) return;
+  const list = state.catalog.choferes_config || [];
+  if (!list.length) {
+    container.innerHTML = '<p class="muted">Conecta tu Apps Script para cargar los choferes o toca <b>+ Chofer</b> para agregar uno.</p>';
+    if (moreWrap) moreWrap.innerHTML = '';
+    return;
+  }
+
+  // Lista de camiones desde flota_empresas para asociar patente
+  const trucks = (state.catalog.flota_empresas || []).filter(
+    (f) => (f.tipo_equipo || 'CAMION') !== 'SEMIRREMOLQUE' && f.patente
+  );
+
+  // Filtrar conservando índice real en state.catalog.choferes_config
+  const q = state.choferesSearch || '';
+  const flt = state.choferesFilter || 'TODOS';
+  const indexed = list
+    .map((c, idx) => ({ c, idx }))
+    .filter(({ c }) => {
+      if (flt === 'ACTIVOS' && c.activo === 'NO') return false;
+      if (flt === 'INACTIVOS' && c.activo !== 'NO') return false;
+      if (flt === 'PROPIO' && c.tipo !== 'PROPIO') return false;
+      if (flt === 'TERCERO' && c.tipo !== 'TERCERO') return false;
+      if (q) {
+        const hay = `${c.alias || ''} ${c.nombre_completo || ''} ${c.rut || ''} ${c.patente_asignada || ''} ${c.aliases_ia || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+  if (!indexed.length) {
+    container.innerHTML = '<p class="muted">No hay choferes que coincidan con el filtro actual.</p>';
+    if (moreWrap) moreWrap.innerHTML = '';
+    return;
+  }
+
+  const visible = indexed.slice(0, state.choferesLimit);
+
+  container.innerHTML = visible
+    .map(({ c, idx }) => {
+      const isOpen = state.choferesExpanded.has(idx);
+      const isActive = c.activo !== 'NO';
+      const patBadge = c.patente_asignada
+        ? `<span class="badge badge-info">🚛 ${escapeHtml(c.patente_asignada)}</span>`
+        : '<span class="badge" style="background:rgba(148,163,184,0.18); color:#cbd5e1;">Sin patente</span>';
+      const tipoBadge = c.tipo === 'TERCERO'
+        ? '<span class="badge badge-warn">Tercero</span>'
+        : '<span class="badge badge-ok">Propio</span>';
+      const statusBadge = isActive
+        ? ''
+        : '<span class="badge badge-rojo">Inactivo</span>';
+
+      // Opciones de patente (camiones registrados + patente actual si no está en la lista)
+      const knownPats = new Set(trucks.map((t) => t.patente));
+      let patOptions = `<option value="">— Sin patente asignada —</option>`;
+      trucks.forEach((t) => {
+        const label = `${t.patente}${t.dueno ? ` (${t.dueno})` : ''}${t.tipo === 'TERCERO' ? ' · Tercero' : ''}`;
+        patOptions += `<option value="${escapeHtml(t.patente)}" ${c.patente_asignada === t.patente ? 'selected' : ''}>${escapeHtml(label)}</option>`;
+      });
+      if (c.patente_asignada && !knownPats.has(c.patente_asignada)) {
+        patOptions += `<option value="${escapeHtml(c.patente_asignada)}" selected>${escapeHtml(c.patente_asignada)} (externa)</option>`;
+      }
+
+      return `
+        <div class="fuel-hist-card ${isOpen ? 'open' : ''}">
+          <div class="fuel-hist-summary" onclick="toggleChoferCard(${idx})">
+            <div class="fuel-hist-top">
+              <div style="min-width:0;">
+                <span class="fuel-hist-chev">▸</span>
+                <b>👷 ${escapeHtml(c.alias || 'Nuevo chofer')}</b>
+                ${c.nombre_completo ? `<span class="small muted"> · ${escapeHtml(c.nombre_completo)}</span>` : ''}
+                ${c.rut ? `<div class="small muted" style="margin-left:16px;">RUT: ${escapeHtml(c.rut)}</div>` : ''}
+              </div>
+              <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
+                ${patBadge}
+                ${tipoBadge}
+                ${statusBadge}
+              </div>
+            </div>
+          </div>
+          <div class="fuel-hist-details" style="padding-top:10px;">
+            <div class="form-grid">
+              <div class="field">
+                <label>Alias en Planilla *</label>
+                <input type="text" placeholder="Ej. ANDRES, MATIAS V" style="text-transform:uppercase;"
+                  value="${escapeHtml(c.alias || '')}"
+                  onchange="updateChoferField(${idx}, 'alias', this.value); renderChoferesConfig();" />
+              </div>
+              <div class="field">
+                <label>RUT</label>
+                <input type="text" placeholder="Ej. 12.345.678-9"
+                  value="${escapeHtml(c.rut || '')}"
+                  onchange="updateChoferField(${idx}, 'rut', this.value); this.value = state.catalog.choferes_config[${idx}].rut; renderChoferesConfig();" />
+              </div>
+              <div class="field full">
+                <label>Nombre Completo</label>
+                <input type="text" placeholder="Ej. Andrés Maturana Salgado"
+                  value="${escapeHtml(c.nombre_completo || '')}"
+                  onchange="updateChoferField(${idx}, 'nombre_completo', this.value); renderChoferesConfig();" />
+              </div>
+              <div class="field">
+                <label>Patente Asociada</label>
+                <select onchange="updateChoferField(${idx}, 'patente_asignada', this.value); renderChoferesConfig();">
+                  ${patOptions}
+                </select>
+              </div>
+              <div class="field">
+                <label>Teléfono</label>
+                <input type="tel" placeholder="Ej. +56 9 1234 5678"
+                  value="${escapeHtml(c.telefono || '')}"
+                  onchange="updateChoferField(${idx}, 'telefono', this.value)" />
+              </div>
+              <div class="field">
+                <label>Tipo</label>
+                <select onchange="updateChoferField(${idx}, 'tipo', this.value); renderChoferesConfig();">
+                  <option value="PROPIO" ${c.tipo !== 'TERCERO' ? 'selected' : ''}>PROPIO</option>
+                  <option value="TERCERO" ${c.tipo === 'TERCERO' ? 'selected' : ''}>TERCERO</option>
+                </select>
+              </div>
+              <div class="field">
+                <label>Activo</label>
+                <select onchange="updateChoferField(${idx}, 'activo', this.value); renderChoferesConfig();">
+                  <option value="SI" ${isActive ? 'selected' : ''}>SI</option>
+                  <option value="NO" ${!isActive ? 'selected' : ''}>NO</option>
+                </select>
+              </div>
+              <div class="field full">
+                <label>Aliases IA (separados por coma)</label>
+                <input type="text" placeholder="Ej. andres, andres maturana, maturana"
+                  value="${escapeHtml(c.aliases_ia || '')}"
+                  onchange="updateChoferField(${idx}, 'aliases_ia', this.value)" />
+              </div>
+              <div class="field full">
+                <label>Notas (opcional)</label>
+                <input type="text" placeholder="Ej. Cuenta bancaria, observaciones..."
+                  value="${escapeHtml(c.notas || '')}"
+                  onchange="updateChoferField(${idx}, 'notas', this.value)" />
+              </div>
+            </div>
+            <div style="display:flex; justify-content:flex-end; margin-top:10px;">
+              <button type="button" class="btn btn-sm btn-danger" onclick="removeChoferRow(${idx})">🗑️ Quitar chofer</button>
+            </div>
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  if (moreWrap) {
+    if (indexed.length > visible.length) {
+      const rem = indexed.length - visible.length;
+      moreWrap.innerHTML = `<button type="button" class="btn btn-outline btn-block" onclick="showMoreChoferes()">Mostrar más (${rem} restantes)</button>`;
+    } else {
+      moreWrap.innerHTML = `<div class="small muted" style="text-align:center;">Mostrando ${visible.length} de ${indexed.length} choferes</div>`;
+    }
+  }
+}
+
+function addChoferRow() {
+  if (!Array.isArray(state.catalog.choferes_config)) {
+    state.catalog.choferes_config = [];
+  }
+  // Desplazar índices expandidos +1 al insertar al inicio
+  const nextExpanded = new Set([0]);
+  state.choferesExpanded.forEach((i) => nextExpanded.add(i + 1));
+  state.choferesExpanded = nextExpanded;
+
+  state.catalog.choferes_config.unshift({
+    alias: '',
+    nombre_completo: '',
+    rut: '',
+    patente_asignada: '',
+    tipo: 'PROPIO',
+    telefono: '',
+    aliases_ia: '',
+    activo: 'SI',
+    notas: ''
+  });
+  state.choferesFilter = 'TODOS';
+  state.choferesSearch = '';
+  const searchEl = document.getElementById('choferSearchInput');
+  if (searchEl) searchEl.value = '';
+  document.querySelectorAll('#choferFilterChips .chip').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.filter === 'TODOS');
+  });
+  renderChoferesConfig();
+}
+
+function removeChoferRow(idx) {
+  const list = state.catalog.choferes_config || [];
+  const target = list[idx];
+  if (!target) return;
+  const label = target.alias || target.nombre_completo || 'este chofer';
+  if (!confirm(`¿Quitar a "${label}" de la lista? (Recuerda presionar Guardar para aplicar el cambio en Google Sheets)`)) {
+    return;
+  }
+  list.splice(idx, 1);
+  const nextExpanded = new Set();
+  state.choferesExpanded.forEach((i) => {
+    if (i < idx) nextExpanded.add(i);
+    else if (i > idx) nextExpanded.add(i - 1);
+  });
+  state.choferesExpanded = nextExpanded;
+  renderChoferesConfig();
+  showToast('Chofer quitado de la lista. Presiona Guardar para confirmar en Sheets.', 'info');
+}
+
+async function saveChoferesConfig() {
+  const raw = state.catalog.choferes_config || [];
+  const valid = [];
+  const seen = new Set();
+  for (const c of raw) {
+    const alias = String(c.alias || '').trim().toUpperCase();
+    if (!alias) continue;
+    if (seen.has(alias)) {
+      showToast(`Alias duplicado: "${alias}". Cada chofer debe tener un alias único.`, 'err');
+      return;
+    }
+    seen.add(alias);
+    valid.push({
+      alias,
+      nombre_completo: String(c.nombre_completo || '').trim(),
+      rut: _formatRutInput(c.rut),
+      patente_asignada: String(c.patente_asignada || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, ''),
+      tipo: c.tipo === 'TERCERO' ? 'TERCERO' : 'PROPIO',
+      telefono: String(c.telefono || '').trim(),
+      aliases_ia: String(c.aliases_ia || '').trim(),
+      activo: c.activo === 'NO' ? 'NO' : 'SI',
+      notas: String(c.notas || '').trim()
+    });
+  }
+
+  showLoader('Guardando choferes en Google Sheets...');
+  try {
+    const res = await apiCall('save_choferes', { choferes_config: valid });
+    state.catalog.choferes_config = res.choferes_config || valid;
+    if (Array.isArray(res.choferes)) {
+      state.catalog.choferes = res.choferes;
+    }
+    state.choferesExpanded.clear();
+    renderChoferesConfig();
+    showToast('Choferes guardados en App_Choferes.', 'ok');
   } catch (err) {
     showToast(err.message, 'err');
   } finally {

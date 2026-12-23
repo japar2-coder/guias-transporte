@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=44" />
+  <link rel="stylesheet" href="./styles.css?v=46" />
 </head>
 <body>
   <header class="app-header">
@@ -95,7 +95,7 @@
           <div class="tile-icon">⚙️</div>
           <div class="tile-body">
             <div id="tile-ajustes-title" class="tile-title">Ajustes, Clientes y Flota</div>
-            <div id="tile-ajustes-desc" class="tile-desc">Conexión Google, clientes, flota y permisos de usuarios</div>
+            <div id="tile-ajustes-desc" class="tile-desc">Conexión Google, clientes, flota, choferes y permisos de usuarios</div>
           </div>
           <div class="tile-arrow">›</div>
         </button>
@@ -369,6 +369,31 @@
         </p>
         <div id="flotaConfigList"></div>
         <button class="btn btn-success btn-block" onclick="saveFlotaConfigs()">💾 Guardar Flota en Google Sheets</button>
+      </div>
+    </section>
+
+    <section id="tab-ajustes-choferes" class="tab-panel">
+      <div class="card">
+        <div class="card-title">
+          <span>Choferes (RUT y Patente)</span>
+          <button class="btn btn-sm btn-outline" onclick="addChoferRow()">+ Chofer</button>
+        </div>
+        <p class="muted" style="margin:0 0 10px;">
+          Administra los choferes de la empresa y terceros: alias en planilla, nombre completo, RUT, patente asignada y apodos para la IA. Se guardan en <code>App_Choferes</code>.
+        </p>
+        <div id="choferFilterChips" class="chip-row" style="margin-bottom:8px;">
+          <button type="button" class="chip active" data-filter="TODOS" onclick="setChoferesFilter('TODOS')">Todos</button>
+          <button type="button" class="chip" data-filter="ACTIVOS" onclick="setChoferesFilter('ACTIVOS')">✅ Activos</button>
+          <button type="button" class="chip" data-filter="PROPIO" onclick="setChoferesFilter('PROPIO')">🚛 Propios</button>
+          <button type="button" class="chip" data-filter="TERCERO" onclick="setChoferesFilter('TERCERO')">🤝 Terceros</button>
+          <button type="button" class="chip" data-filter="INACTIVOS" onclick="setChoferesFilter('INACTIVOS')">⛔ Inactivos</button>
+        </div>
+        <div class="field" style="margin-bottom:10px;">
+          <input id="choferSearchInput" type="search" placeholder="🔍 Buscar por alias, nombre, RUT o patente..." oninput="onChoferesSearch(this.value)" />
+        </div>
+        <div id="choferesConfigList"></div>
+        <div id="choferesMoreWrap" style="margin-top:8px;"></div>
+        <button class="btn btn-success btn-block" style="margin-top:10px;" onclick="saveChoferesConfig()">💾 Guardar Choferes en Google Sheets</button>
       </div>
     </section>
 
@@ -1254,6 +1279,10 @@
       <span class="ico">🚛</span>
       <span>Flota/RUTs</span>
     </button>
+    <button class="nav-btn" data-tab="ajustes-choferes" onclick="switchTab('ajustes-choferes')">
+      <span class="ico">👷</span>
+      <span>Choferes</span>
+    </button>
     <button class="nav-btn" data-tab="ajustes-usuarios" onclick="switchTab('ajustes-usuarios')">
       <span class="ico">🔐</span>
       <span>Usuarios</span>
@@ -1327,7 +1356,7 @@
         </div>
         <div class="field">
           <label>Camión</label>
-          <input id="epCamion" type="text" />
+          <select id="epCamion" onchange="handleEpCamionChange(this)"></select>
         </div>
         <div class="field">
           <label>Chofer</label>
@@ -1869,6 +1898,6 @@
   </div>
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=44"></script>
+  <script src="./app.js?v=46"></script>
 </body>
 </html>
