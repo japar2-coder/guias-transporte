@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=47" />
+  <link rel="stylesheet" href="./styles.css?v=48" />
 </head>
 <body>
   <header class="app-header">
@@ -303,6 +303,62 @@
         <div class="card-title"><span>Historial de Reparos y Notas de Crédito</span></div>
         <div id="reparosLogContainer">
           <p class="muted">Aún no hay reparos registrados.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== TAB 5: BUSCADOR DE GUÍAS ==================== -->
+    <section id="tab-buscar" class="tab-panel">
+      <div class="card">
+        <div class="card-title">
+          <span>🔍 Buscador de Guías y Viajes</span>
+          <button class="btn btn-sm btn-outline" onclick="loadSearchTrips(true)">🔄 Actualizar</button>
+        </div>
+        <p class="muted" style="margin:0 0 10px;">
+          Revisa al instante si una o varias guías ya están ingresadas en <code>Registro Viajes</code> (pendientes o facturadas).
+        </p>
+
+        <div class="search-mode-bar" style="margin-bottom:10px;">
+          <button type="button" id="btnSearchModeSingle" class="chip active" onclick="setSearchMode('single')">🔎 Búsqueda rápida</button>
+          <button type="button" id="btnSearchModeBatch" class="chip" onclick="setSearchMode('batch')">📋 Varias guías (Lote)</button>
+        </div>
+
+        <!-- Modo 1: Búsqueda rápida -->
+        <div id="searchSingleBox">
+          <div class="search-input-wrap" style="margin-bottom:8px;">
+            <input id="searchTripsInput" type="search" placeholder="🔍 N° Guía, contenedor, factura, cliente, chofer, patente o nave..." oninput="onSearchSingleInput(this.value)" />
+            <button type="button" id="btnClearSearchSingle" class="btn btn-sm btn-outline" style="display:none;" onclick="clearSearchSingle()">✕</button>
+          </div>
+          <div id="searchSingleBatchHint" style="display:none; margin-bottom:8px;"></div>
+
+          <div id="searchStatusChips" class="chip-row" style="margin-bottom:8px;">
+            <button type="button" class="chip active" data-status="ALL" onclick="setSearchStatusFilter('ALL')">Todas</button>
+            <button type="button" class="chip" data-status="PENDIENTE" onclick="setSearchStatusFilter('PENDIENTE')">⏳ Pendientes</button>
+            <button type="button" class="chip" data-status="FACTURADA" onclick="setSearchStatusFilter('FACTURADA')">✅ Facturadas</button>
+            <button type="button" class="chip" data-status="IMPAGA" onclick="setSearchStatusFilter('IMPAGA')">🔴 Impagas</button>
+            <button type="button" class="chip" data-status="PAGADA" onclick="setSearchStatusFilter('PAGADA')">🟢 Pagadas</button>
+          </div>
+
+          <div class="fuel-filter-row" style="margin-bottom:10px;">
+            <select id="searchMonthFilter" onchange="onSearchMonthChange(this.value)">
+              <option value="ALL">Todos los meses</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Modo 2: Chequear varias guías a la vez -->
+        <div id="searchBatchBox" style="display:none; margin-bottom:10px;">
+          <textarea id="searchBatchTextarea" rows="4" placeholder="Pega varias guías o contenedores (uno por línea, separados por coma o espacio).&#10;Ej:&#10;267840, 267841, 267842&#10;FFAU 345.119-2" style="width:100%; margin-bottom:8px;"></textarea>
+          <div class="btn-row">
+            <button type="button" class="btn btn-primary" onclick="runSearchBatch()">🔍 Verificar lote</button>
+            <button type="button" class="btn btn-outline" onclick="clearSearchBatch()">Limpiar</button>
+          </div>
+        </div>
+
+        <div id="searchSummaryBar" class="small muted" style="margin-bottom:8px;"></div>
+        <div id="searchBatchResultBox" style="display:none; margin-bottom:10px;"></div>
+        <div id="searchTripsListContainer">
+          <p class="muted">Cargando registros de viajes...</p>
         </div>
       </div>
     </section>
@@ -1199,6 +1255,10 @@
       <span class="ico">🛠️</span>
       <span id="navLabelReparos">Reparos/NC</span>
     </button>
+    <button class="nav-btn" data-tab="buscar" onclick="switchTab('buscar')">
+      <span class="ico">🔍</span>
+      <span>Buscar</span>
+    </button>
   </nav>
 
   <!-- Bottom Navigation: Módulo Combustible -->
@@ -1898,6 +1958,6 @@
   </div>
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=47"></script>
+  <script src="./app.js?v=48"></script>
 </body>
 </html>

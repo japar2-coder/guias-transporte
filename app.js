@@ -34,6 +34,19 @@ const state = {
   invFilterMonth: 'ALL',
   invLimit: 10,
   invExpanded: new Set(),
+  // Buscador de Guías (Mód. 0.1)
+  search: {
+    trips: [],
+    loaded: false,
+    mode: 'single', // 'single' | 'batch'
+    status: 'ALL',  // 'ALL' | 'PENDIENTE' | 'FACTURADA' | 'IMPAGA' | 'PAGADA'
+    month: 'ALL',
+    query: '',
+    batchText: '',
+    batchTokens: [],
+    limit: 10,
+    expanded: new Set()
+  },
   // Ajustes: Choferes
   choferesFilter: 'TODOS',
   choferesSearch: '',
@@ -391,10 +404,12 @@ function applyPermissionsUI() {
   const navBtnFact = document.querySelector('#nav-facturacion .nav-btn[data-tab="facturar"]');
   const navBtnPag = document.querySelector('#nav-facturacion .nav-btn[data-tab="pagos"]');
   const navBtnRep = document.querySelector('#nav-facturacion .nav-btn[data-tab="reparos"]');
+  const navBtnBusc = document.querySelector('#nav-facturacion .nav-btn[data-tab="buscar"]');
   if (navBtnCap) navBtnCap.style.display = hasPerm('viajes_capturar') ? 'flex' : 'none';
   if (navBtnFact) navBtnFact.style.display = (hasPerm('viajes_ver') || hasPerm('viajes_editar') || admin) ? 'flex' : 'none';
   if (navBtnPag) navBtnPag.style.display = (hasPerm('viajes_ver') || admin) ? 'flex' : 'none';
   if (navBtnRep) navBtnRep.style.display = (hasPerm('viajes_ver') || admin) ? 'flex' : 'none';
+  if (navBtnBusc) navBtnBusc.style.display = (hasPerm('viajes_ver') || hasPerm('viajes_editar') || admin) ? 'flex' : 'none';
 
   const lblFact = document.getElementById('navLabelFacturar');
   const lblRep = document.getElementById('navLabelReparos');
@@ -540,6 +555,8 @@ function logoutPinSession() {
   state.authUser = null;
   state.pendingTrips = [];
   state.invoicedGroups = [];
+  state.search.trips = [];
+  state.search.loaded = false;
   state.fuel.dashboard = null;
   state.maint.dashboard = null;
   state.insumos.dashboard = null;
@@ -649,11 +666,11 @@ function switchTab(tabName) {
   const navFlujo = document.getElementById('nav-flujo');
   const navAj = document.getElementById('nav-ajustes');
 
-  if ((tabName === 'capturar' || tabName === 'facturar' || tabName === 'pagos' || tabName === 'reparos') && state.currentModule !== 'facturacion') {
+  if ((tabName === 'capturar' || tabName === 'facturar' || tabName === 'pagos' || tabName === 'reparos' || tabName === 'buscar') && state.currentModule !== 'facturacion') {
     state.currentModule = 'facturacion';
     document.getElementById('btnBackHome').style.display = 'inline-flex';
     document.getElementById('headerTitle').textContent = isAdmin() ? 'Registro y Facturación' : 'Viajes y Guías';
-    document.getElementById('headerSub').textContent = isAdmin() ? 'Guías · SII · Pagos · Reparos' : 'Consulta · Guías';
+    document.getElementById('headerSub').textContent = isAdmin() ? 'Guías · SII · Pagos · Reparos · Buscar' : 'Consulta · Guías';
     navFact.style.display = 'flex';
     navComb.style.display = 'none';
     if (navMant) navMant.style.display = 'none';
@@ -737,6 +754,9 @@ function switchTab(tabName) {
       renderPagosSection();
       renderInvoicedHistory();
     }
+  } else if (tabName === 'buscar' && state.connected) {
+    if (!state.search.loaded) loadSearchTrips(false);
+    else renderSearchTrips();
   } else if (tabName.startsWith('comb-') && state.connected && !state.fuel.dashboard) {
     loadFuelDashboard(false);
   } else if (tabName === 'comb-cargas') {
@@ -778,6 +798,16 @@ async function apiCall(action, payload = {}) {
 
   if (!data.ok) {
     throw new Error(data.error || 'Error desconocido en el servidor.');
+  }
+  if (
+    action === 'save_pending_trips' ||
+    action === 'update_pending_trip' ||
+    action === 'delete_pending_trips' ||
+    action === 'finalize_invoice' ||
+    action === 'set_invoice_paid_status' ||
+    action === 'register_reparo_nc'
+  ) {
+    state.search.loaded = false;
   }
   return data;
 }
@@ -2648,6 +2678,9 @@ async function submitEditPending() {
     closeModal('editPendingModal');
     showToast('Viaje actualizado correctamente.', 'ok');
     await loadPendingTrips();
+    if (document.getElementById('tab-buscar')?.classList.contains('active')) {
+      await loadSearchTrips(false);
+    }
   } catch (err) {
     showToast(err.message, 'err');
   } finally {
@@ -8859,4 +8892,484 @@ async function saveFlujoPlantilla() {
   } finally {
     hideLoader();
   }
+}
+
+/* ==================== BUSCADOR DE GUÍAS Y VIAJES (MÓD. 0.1) ==================== */
+
+function _normSearchGuide(str) {
+  return String(str || '').trim().replace(/^0+(?=\d)/, '');
+}
+
+function _normSearchCont(str) {
+  return String(str || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+}
+
+function _parseBatchSearchTokens(rawText) {
+  const text = String(rawText || '').trim();
+  if (!text) return [];
+  const rawSegments = text.split(/[\r\n,;|]+/);
+  const tokens = [];
+  const seen = new Set();
+
+  rawSegments.forEach((seg) => {
+    const cleanSeg = seg.trim();
+    if (!cleanSeg) return;
+    // Si el segmento completo parece un contenedor con espacio (ej. "FFAU 345.119-2"), conservarlo junto
+    if (/^[A-Za-z]{4}\s*\d{3}\.?\d{3}-?\d$/.test(cleanSeg)) {
+      const key = cleanSeg.toUpperCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        tokens.push(cleanSeg);
+      }
+      return;
+    }
+    cleanSeg.split(/\s+/).forEach((part) => {
+      const p = part.trim();
+      if (!p) return;
+      const key = p.toUpperCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        tokens.push(p);
+      }
+    });
+  });
+  return tokens;
+}
+
+function _matchTripByBatchToken(trip, rawToken) {
+  const tok = String(rawToken || '').trim();
+  if (!tok) return false;
+  const tokGuide = _normSearchGuide(tok);
+  const tokCont = _normSearchCont(tok);
+  const tripGuide = _normSearchGuide(trip.numero_guia);
+  const tripCont = trip.contenedor_norm || _normSearchCont(trip.contenedor);
+
+  if (tripGuide && tokGuide && tripGuide.toLowerCase() === tokGuide.toLowerCase()) return true;
+  if (tripCont && tokCont) {
+    if (tripCont === tokCont) return true;
+    // Permitir buscar solo los dígitos del contenedor si tiene al menos 6 caracteres
+    if (tokCont.length >= 6 && tripCont.includes(tokCont)) return true;
+  }
+  return false;
+}
+
+async function loadSearchTrips(showSuccessToast = false) {
+  if (!state.connected) {
+    showToast('Primero conéctate en Ajustes.', 'err');
+    return;
+  }
+  showLoader('Cargando registro de viajes...');
+  try {
+    const res = await apiCall('search_trips', {});
+    state.search.trips = Array.isArray(res.viajes) ? res.viajes : [];
+    state.search.loaded = true;
+    renderSearchTrips();
+    if (showSuccessToast) {
+      showToast(`✅ ${state.search.trips.length} viaje(s) cargados en el buscador.`, 'ok');
+    }
+  } catch (err) {
+    const c = document.getElementById('searchTripsListContainer');
+    if (c) c.innerHTML = `<p class="muted">Error al cargar viajes: ${escapeHtml(err.message || err)}</p>`;
+    showToast(err.message || 'No se pudo cargar el buscador.', 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+function setSearchMode(mode) {
+  state.search.mode = mode === 'batch' ? 'batch' : 'single';
+  state.search.limit = 10;
+  const btnS = document.getElementById('btnSearchModeSingle');
+  const btnB = document.getElementById('btnSearchModeBatch');
+  const boxS = document.getElementById('searchSingleBox');
+  const boxB = document.getElementById('searchBatchBox');
+  if (btnS) btnS.classList.toggle('active', state.search.mode === 'single');
+  if (btnB) btnB.classList.toggle('active', state.search.mode === 'batch');
+  if (boxS) boxS.style.display = state.search.mode === 'single' ? 'block' : 'none';
+  if (boxB) boxB.style.display = state.search.mode === 'batch' ? 'block' : 'none';
+  renderSearchTrips();
+}
+
+function setSearchStatusFilter(status) {
+  state.search.status = status || 'ALL';
+  state.search.limit = 10;
+  document.querySelectorAll('#searchStatusChips .chip').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.status === state.search.status);
+  });
+  renderSearchTrips();
+}
+
+function onSearchMonthChange(val) {
+  state.search.month = val || 'ALL';
+  state.search.limit = 10;
+  renderSearchTrips();
+}
+
+function onSearchSingleInput(val) {
+  state.search.query = String(val || '');
+  state.search.limit = 10;
+  const clr = document.getElementById('btnClearSearchSingle');
+  if (clr) clr.style.display = state.search.query.trim() ? 'inline-flex' : 'none';
+
+  // Detectar si pegó varias guías separadas por coma o espacio
+  const hint = document.getElementById('searchSingleBatchHint');
+  const possibleTokens = _parseBatchSearchTokens(state.search.query);
+  const looksMulti = possibleTokens.length >= 2 && /[,;\n]/.test(state.search.query);
+  if (hint) {
+    if (looksMulti) {
+      hint.style.display = 'block';
+      hint.innerHTML = `<button type="button" class="btn btn-sm btn-outline" onclick="switchSingleToBatch()">📋 Detectamos ${possibleTokens.length} guías — Verificar como lote</button>`;
+    } else {
+      hint.style.display = 'none';
+      hint.innerHTML = '';
+    }
+  }
+  renderSearchTrips();
+}
+
+function switchSingleToBatch() {
+  const txt = state.search.query || '';
+  const ta = document.getElementById('searchBatchTextarea');
+  if (ta) ta.value = txt;
+  state.search.batchText = txt;
+  state.search.batchTokens = _parseBatchSearchTokens(txt);
+  setSearchMode('batch');
+}
+
+function clearSearchSingle() {
+  state.search.query = '';
+  state.search.limit = 10;
+  const inp = document.getElementById('searchTripsInput');
+  if (inp) inp.value = '';
+  const clr = document.getElementById('btnClearSearchSingle');
+  if (clr) clr.style.display = 'none';
+  const hint = document.getElementById('searchSingleBatchHint');
+  if (hint) {
+    hint.style.display = 'none';
+    hint.innerHTML = '';
+  }
+  renderSearchTrips();
+}
+
+function runSearchBatch() {
+  const ta = document.getElementById('searchBatchTextarea');
+  const raw = ta ? ta.value : '';
+  state.search.batchText = raw;
+  state.search.batchTokens = _parseBatchSearchTokens(raw);
+  state.search.limit = 20;
+  if (!state.search.batchTokens.length) {
+    showToast('Pega al menos una guía o contenedor para verificar.', 'err');
+  }
+  renderSearchTrips();
+}
+
+function clearSearchBatch() {
+  state.search.batchText = '';
+  state.search.batchTokens = [];
+  const ta = document.getElementById('searchBatchTextarea');
+  if (ta) ta.value = '';
+  renderSearchTrips();
+}
+
+function toggleSearchCard(rowNum) {
+  const key = String(rowNum);
+  if (state.search.expanded.has(key)) state.search.expanded.delete(key);
+  else state.search.expanded.add(key);
+  renderSearchTrips();
+}
+
+function showMoreSearchTrips() {
+  state.search.limit = (state.search.limit || 10) + 10;
+  renderSearchTrips();
+}
+
+function copyMissingSearchTokens() {
+  const tokens = state.search.lastMissingTokens || [];
+  if (!tokens.length) return;
+  const text = tokens.join('\n');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => showToast(`📋 ${tokens.length} guía(s) faltante(s) copiadas.`, 'ok'));
+  } else {
+    prompt('Copia las guías faltantes:', text);
+  }
+}
+
+function copySearchTripSummary(rowNum) {
+  const t = state.search.trips.find((x) => x.row_num === rowNum);
+  if (!t) return;
+  const estadoTxt = t.estado === 'FACTURADA'
+    ? `Facturada N° ${t.numero_factura} (${_formatDateCl(t.fecha_factura)}) — ${t.pagada ? 'Pagada' : 'Impaga'}`
+    : 'Pendiente de facturar';
+  const line = `Guía ${t.numero_guia || 'S/N'} | ${t.contenedor || 'S/C'} | ${t.cliente} | Viaje ${_formatDateCl(t.fecha_viaje)} | ${formatCLP(t.valor_neto)} | ${estadoTxt}`;
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(line).then(() => showToast('📋 Resumen copiado.', 'ok'));
+  } else {
+    prompt('Resumen del viaje:', line);
+  }
+}
+
+async function openEditPendingFromSearch(rowNum) {
+  let exists = state.pendingTrips.some((x) => x.row_num === rowNum);
+  if (!exists) {
+    await loadPendingTrips();
+    exists = state.pendingTrips.some((x) => x.row_num === rowNum);
+  }
+  if (!exists) {
+    showToast('Este viaje ya no figura como pendiente.', 'err');
+    return;
+  }
+  openEditPendingModal(rowNum);
+}
+
+function _renderSearchTripCardHtml(t, matchedTokenLabel = '') {
+  const key = String(t.row_num);
+  const isOpen = state.search.expanded.has(key);
+  const isFact = t.estado === 'FACTURADA';
+  const mainBadge = isFact
+    ? `<span class="badge badge-info">✅ Fact. ${escapeHtml(t.numero_factura)}</span>`
+    : `<span class="badge badge-amarillo">⏳ Pendiente</span>`;
+  const payBadge = isFact
+    ? (t.pagada
+        ? `<span class="badge badge-verde">🟢 Pagada</span>`
+        : `<span class="badge badge-rojo">🔴 Impaga</span>`)
+    : '';
+  const tokBadge = matchedTokenLabel
+    ? `<span class="badge badge-info" style="opacity:0.85;">Match: ${escapeHtml(matchedTokenLabel)}</span>`
+    : '';
+
+  const canEditPending = !isFact && (hasPerm('viajes_editar') || isAdmin());
+
+  return `
+    <div class="fuel-hist-card ${isOpen ? 'open' : ''}">
+      <div class="fuel-hist-summary" onclick="toggleSearchCard(${t.row_num})">
+        <div class="fuel-hist-top">
+          <div style="min-width:0;">
+            <span class="fuel-hist-chev">▸</span>
+            <b>Guía ${escapeHtml(t.numero_guia || 'S/N')}</b> · <span>${escapeHtml(t.contenedor || 'Sin contenedor')}</span>
+          </div>
+          <span class="money">${formatCLP(t.valor_neto)}</span>
+        </div>
+        <div class="small muted" style="margin-top:3px; padding-left:18px; display:flex; flex-wrap:wrap; align-items:center; gap:5px;">
+          <span><b>${escapeHtml(t.cliente)}</b></span>
+          <span>· ${_formatDateCl(t.fecha_viaje)}</span>
+          ${mainBadge}
+          ${payBadge}
+          ${tokBadge}
+        </div>
+      </div>
+      <div class="fuel-hist-details" style="padding-top:8px;">
+        <div class="search-detail-grid">
+          <div class="search-detail-item"><span class="lbl">Nave</span>${escapeHtml(t.nave || '—')}</div>
+          <div class="search-detail-item"><span class="lbl">Depósito</span>${escapeHtml(t.deposito || '—')}</div>
+          <div class="search-detail-item"><span class="lbl">Fecha devolución</span>${t.fecha_devolucion ? _formatDateCl(t.fecha_devolucion) : '—'}</div>
+          <div class="search-detail-item"><span class="lbl">Camión / Chofer</span>${escapeHtml(t.camion || '—')} · ${escapeHtml(t.chofer || '—')}</div>
+          <div class="search-detail-item"><span class="lbl">Detalle (Col J)</span>${escapeHtml(t.detalle_col_j || '—')}</div>
+          <div class="search-detail-item"><span class="lbl">Adicional (Col L)</span>${escapeHtml(t.detalle_col_l || '—')}</div>
+          <div class="search-detail-item"><span class="lbl">Pago chofer (Col O)</span>${escapeHtml(t.pago_chofer || 'NO')}</div>
+          <div class="search-detail-item"><span class="lbl">Ubicación Sheets</span>Fila #${t.row_num}${t.fotos_count ? ` · 📷 ${t.fotos_count} foto(s)` : ''}</div>
+          ${isFact ? `
+            <div class="search-detail-item"><span class="lbl">Factura / Fecha</span>N° ${escapeHtml(t.numero_factura)} · ${_formatDateCl(t.fecha_factura)}</div>
+            <div class="search-detail-item"><span class="lbl">Estado cobro</span>${t.pagada ? '🟢 Pagada' : '🔴 Impaga'}${t.cobranza_nota ? ` (${escapeHtml(t.cobranza_nota)})` : ''}</div>
+          ` : ''}
+        </div>
+        <div class="btn-row" style="margin-top:10px;">
+          ${canEditPending ? `<button type="button" class="btn btn-sm btn-primary" onclick="openEditPendingFromSearch(${t.row_num})">✏️ Editar viaje</button>` : ''}
+          <button type="button" class="btn btn-sm btn-outline" onclick="copySearchTripSummary(${t.row_num})">📋 Copiar resumen</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function renderSearchTrips() {
+  const listEl = document.getElementById('searchTripsListContainer');
+  const sumEl = document.getElementById('searchSummaryBar');
+  const batchBox = document.getElementById('searchBatchResultBox');
+  if (!listEl) return;
+
+  const all = state.search.trips || [];
+
+  // Poblar selector de meses
+  const mSel = document.getElementById('searchMonthFilter');
+  if (mSel) {
+    const monthsSet = new Set();
+    all.forEach((t) => {
+      const ym = String(t.fecha_viaje || '').slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(ym)) monthsSet.add(ym);
+    });
+    const months = Array.from(monthsSet).sort().reverse();
+    const curM = state.search.month || 'ALL';
+    mSel.innerHTML =
+      `<option value="ALL" ${curM === 'ALL' ? 'selected' : ''}>Todos los meses</option>` +
+      months.map((m) => `<option value="${escapeHtml(m)}" ${curM === m ? 'selected' : ''}>${escapeHtml(_formatMonthLabel(m))}</option>`).join('');
+  }
+
+  // ==================== MODO LOTE (VARIAS GUÍAS) ====================
+  if (state.search.mode === 'batch') {
+    const tokens = state.search.batchTokens || [];
+    if (!tokens.length) {
+      if (sumEl) sumEl.textContent = `Total en Registro Viajes: ${all.length} viaje(s).`;
+      if (batchBox) {
+        batchBox.style.display = 'none';
+        batchBox.innerHTML = '';
+      }
+      listEl.innerHTML = '<p class="muted">Pega una lista de guías o contenedores arriba y presiona <b>"Verificar lote"</b>.</p>';
+      return;
+    }
+
+    const foundPairs = []; // { token, trip }
+    const foundRowSet = new Set();
+    const missingTokens = [];
+    let foundTokenCount = 0;
+
+    tokens.forEach((tok) => {
+      const matches = all.filter((t) => _matchTripByBatchToken(t, tok));
+      if (matches.length) {
+        foundTokenCount++;
+        matches.forEach((m) => {
+          if (!foundRowSet.has(m.row_num)) {
+            foundRowSet.add(m.row_num);
+            foundPairs.push({ token: tok, trip: m });
+          }
+        });
+      } else {
+        missingTokens.push(tok);
+      }
+    });
+
+    state.search.lastMissingTokens = missingTokens;
+
+    if (sumEl) {
+      sumEl.textContent = `Verificadas ${tokens.length} referencia(s) contra ${all.length} viaje(s) registrados.`;
+    }
+
+    if (batchBox) {
+      batchBox.style.display = 'block';
+      batchBox.innerHTML = `
+        <div class="search-batch-summary">
+          <div class="search-batch-stat ok">
+            <div class="num">${foundTokenCount}</div>
+            <div class="small">✅ Ingresadas</div>
+          </div>
+          <div class="search-batch-stat ${missingTokens.length ? 'miss' : 'ok'}">
+            <div class="num">${missingTokens.length}</div>
+            <div class="small">${missingTokens.length ? '❌ NO encontradas' : '🎉 Todo ingresado'}</div>
+          </div>
+        </div>
+        ${missingTokens.length ? `
+          <div class="search-missing-box">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+              <b>❌ Guías / Contenedores NO encontrados (${missingTokens.length}):</b>
+              <div class="btn-row" style="margin:0;">
+                <button type="button" class="btn btn-sm btn-outline" onclick="copyMissingSearchTokens()">📋 Copiar faltantes</button>
+                ${hasPerm('viajes_capturar') ? `<button type="button" class="btn btn-sm btn-primary" onclick="switchTab('capturar')">📷 Capturar</button>` : ''}
+              </div>
+            </div>
+            <div class="search-missing-chips">
+              ${missingTokens.map((tk) => `<span class="search-missing-chip">${escapeHtml(tk)}</span>`).join('')}
+            </div>
+          </div>
+        ` : ''}
+      `;
+    }
+
+    if (!foundPairs.length) {
+      listEl.innerHTML = '<p class="muted">Ninguna de las guías buscadas aparece ingresada en <code>Registro Viajes</code>.</p>';
+      return;
+    }
+
+    const visible = foundPairs.slice(0, state.search.limit || 20);
+    const remaining = foundPairs.length - visible.length;
+    listEl.innerHTML =
+      visible.map((p) => _renderSearchTripCardHtml(p.trip, p.token)).join('') +
+      (remaining > 0
+        ? `<button type="button" class="btn btn-outline btn-block" style="margin-top:8px;" onclick="showMoreSearchTrips()">Mostrar más (${remaining} restante(s))</button>`
+        : '');
+    return;
+  }
+
+  // ==================== MODO BÚSQUEDA RÁPIDA ====================
+  if (batchBox) {
+    batchBox.style.display = 'none';
+    batchBox.innerHTML = '';
+  }
+
+  const rawQ = (state.search.query || '').trim();
+  const qLower = rawQ.toLowerCase();
+  const qGuide = _normSearchGuide(rawQ).toLowerCase();
+  const qCont = _normSearchCont(rawQ);
+  const stFilter = state.search.status || 'ALL';
+  const mFilter = state.search.month || 'ALL';
+
+  const filtered = all.filter((t) => {
+    if (stFilter === 'PENDIENTE' && t.estado !== 'PENDIENTE') return false;
+    if (stFilter === 'FACTURADA' && t.estado !== 'FACTURADA') return false;
+    if (stFilter === 'IMPAGA' && (t.estado !== 'FACTURADA' || t.pagada)) return false;
+    if (stFilter === 'PAGADA' && (t.estado !== 'FACTURADA' || !t.pagada)) return false;
+
+    if (mFilter !== 'ALL') {
+      const ym = String(t.fecha_viaje || '').slice(0, 7);
+      if (ym !== mFilter) return false;
+    }
+
+    if (!rawQ) return true;
+
+    const tripGuide = _normSearchGuide(t.numero_guia).toLowerCase();
+    const tripCont = t.contenedor_norm || _normSearchCont(t.contenedor);
+    if (qGuide && tripGuide && tripGuide.includes(qGuide)) return true;
+    if (qCont && qCont.length >= 3 && tripCont && tripCont.includes(qCont)) return true;
+
+    const hay = [
+      t.numero_guia,
+      t.contenedor,
+      t.numero_factura,
+      t.cliente,
+      t.chofer,
+      t.camion,
+      t.nave,
+      t.deposito,
+      t.detalle_col_j,
+      t.detalle_col_l
+    ]
+      .join(' ')
+      .toLowerCase();
+    return hay.includes(qLower);
+  });
+
+  if (sumEl) {
+    sumEl.textContent = rawQ
+      ? `Encontrados: ${filtered.length} viaje(s) de ${all.length} totales.`
+      : `Mostrando ${Math.min(filtered.length, state.search.limit || 10)} de ${filtered.length} viaje(s) (Total en planilla: ${all.length}).`;
+  }
+
+  if (!filtered.length) {
+    if (rawQ) {
+      const hasExtraFilters = stFilter !== 'ALL' || mFilter !== 'ALL';
+      listEl.innerHTML = `
+        <div class="search-notfound-box">
+          <div style="font-size:15px; font-weight:800; color:#fecaca;">❌ No encontrada: "${escapeHtml(rawQ)}"</div>
+          <p class="small muted" style="margin:6px 0 10px;">
+            ${hasExtraFilters
+              ? 'No hubo coincidencias con los filtros activos (estado/mes). Prueba cambiar el chip a "Todas" y "Todos los meses".'
+              : 'Esta guía o contenedor no aparece registrada en Registro Viajes.'}
+          </p>
+          <div class="btn-row" style="justify-content:center;">
+            ${hasExtraFilters ? `<button type="button" class="btn btn-sm btn-outline" onclick="setSearchStatusFilter('ALL'); document.getElementById('searchMonthFilter').value='ALL'; onSearchMonthChange('ALL');">Ver en Todas</button>` : ''}
+            ${hasPerm('viajes_capturar') ? `<button type="button" class="btn btn-sm btn-primary" onclick="switchTab('capturar')">📷 Ir a Capturar</button>` : ''}
+          </div>
+        </div>
+      `;
+    } else {
+      listEl.innerHTML = '<p class="muted">No hay viajes que coincidan con los filtros seleccionados.</p>';
+    }
+    return;
+  }
+
+  const visible = filtered.slice(0, state.search.limit || 10);
+  const remaining = filtered.length - visible.length;
+  listEl.innerHTML =
+    visible.map((t) => _renderSearchTripCardHtml(t)).join('') +
+    (remaining > 0
+      ? `<button type="button" class="btn btn-outline btn-block" style="margin-top:8px;" onclick="showMoreSearchTrips()">Mostrar 10 más (${remaining} restante(s))</button>`
+      : '');
 }
