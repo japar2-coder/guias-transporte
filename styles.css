@@ -1921,3 +1921,48 @@ textarea {
   display: block;
   font-size: 11px;
 }
+
+.search-photo-gallery {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+
+.search-photo-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.search-photo-card {
+  background: #0b1220;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.search-photo-card img {
+  width: 100%;
+  height: 92px;
+  object-fit: cover;
+  cursor: pointer;
+  display: block;
+}
+
+.search-photo-card-bar {
+  display: flex;
+  gap: 4px;
+  padding: 5px;
+  justify-content: space-between;
+}
+
+.search-photo-card-bar button {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 4px 6px;
+  font-size: 11px;
+}

@@ -45,7 +45,8 @@ const state = {
     batchText: '',
     batchTokens: [],
     limit: 10,
-    expanded: new Set()
+    expanded: new Set(),
+    photosCache: {}
   },
   // Ajustes: Choferes
   choferesFilter: 'TODOS',
@@ -286,10 +287,72 @@ function closeModal(id) {
   document.getElementById(id).classList.remove('open');
 }
 
-function openLightbox(src, title = 'Documento') {
+function openLightbox(src, title = 'Documento', opts = null) {
   document.getElementById('lightboxTitle').textContent = title;
   document.getElementById('lightboxImg').src = src;
+  const actEl = document.getElementById('lightboxActions');
+  state.lightboxCurrent = opts || null;
+  if (actEl) {
+    if (opts && (opts.dataUrl || opts.driveUrl)) {
+      actEl.style.display = 'flex';
+      actEl.innerHTML = `
+        ${opts.dataUrl ? `<button type="button" class="btn btn-sm btn-primary" onclick="shareLightboxImage()">📤 Compartir</button>` : ''}
+        ${opts.dataUrl ? `<button type="button" class="btn btn-sm btn-outline" onclick="downloadLightboxImage()">💾 Descargar</button>` : ''}
+        ${opts.driveUrl ? `<a class="btn btn-sm btn-outline" href="${escapeHtml(opts.driveUrl)}" target="_blank" rel="noopener" style="text-decoration:none;">🔗 Drive</a>` : ''}
+      `;
+    } else {
+      actEl.style.display = 'none';
+      actEl.innerHTML = '';
+    }
+  }
   document.getElementById('lightboxModal').classList.add('open');
+}
+
+function _dataUrlToFile(dataUrl, filename, fallbackMime = 'image/jpeg') {
+  const parts = String(dataUrl || '').split(',');
+  const mimeMatch = (parts[0] || '').match(/data:([^;]+);base64/i);
+  const mime = mimeMatch ? mimeMatch[1] : fallbackMime;
+  const bin = atob(parts[1] || '');
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new File([bytes], filename, { type: mime });
+}
+
+function _triggerDownloadDataUrl(dataUrl, filename) {
+  const a = document.createElement('a');
+  a.href = dataUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+}
+
+async function shareLightboxImage() {
+  const cur = state.lightboxCurrent;
+  if (!cur || !cur.dataUrl) return;
+  const fname = cur.filename || 'guia_foto.jpg';
+  const file = _dataUrlToFile(cur.dataUrl, fname);
+  try {
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({
+        files: [file],
+        title: cur.title || fname,
+        text: cur.shareText || ''
+      });
+      return;
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+  }
+  _triggerDownloadDataUrl(cur.dataUrl, fname);
+  showToast('💾 Foto descargada — lista para adjuntar en WhatsApp o correo.', 'ok');
+}
+
+function downloadLightboxImage() {
+  const cur = state.lightboxCurrent;
+  if (!cur || !cur.dataUrl) return;
+  _triggerDownloadDataUrl(cur.dataUrl, cur.filename || 'guia_foto.jpg');
+  showToast('💾 Foto descargada.', 'ok');
 }
 
 /* ========================= PERMISOS Y ROLES ========================= */
@@ -557,6 +620,7 @@ function logoutPinSession() {
   state.invoicedGroups = [];
   state.search.trips = [];
   state.search.loaded = false;
+  state.search.photosCache = {};
   state.fuel.dashboard = null;
   state.maint.dashboard = null;
   state.insumos.dashboard = null;
@@ -8963,6 +9027,7 @@ async function loadSearchTrips(showSuccessToast = false) {
     const res = await apiCall('search_trips', {});
     state.search.trips = Array.isArray(res.viajes) ? res.viajes : [];
     state.search.loaded = true;
+    state.search.photosCache = {};
     renderSearchTrips();
     if (showSuccessToast) {
       showToast(`✅ ${state.search.trips.length} viaje(s) cargados en el buscador.`, 'ok');
@@ -9138,6 +9203,31 @@ function _renderSearchTripCardHtml(t, matchedTokenLabel = '') {
     : '';
 
   const canEditPending = !isFact && (hasPerm('viajes_editar') || isAdmin());
+  const cachedPhotos = state.search.photosCache[t.row_num] || null;
+  const hasPhotos = Number(t.fotos_count) > 0 && Array.isArray(t.file_ids) && t.file_ids.length > 0;
+
+  let photosGalleryHtml = '';
+  if (cachedPhotos && cachedPhotos.length) {
+    photosGalleryHtml = `
+      <div class="search-photo-gallery">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span class="small"><b>📷 Fotos de esta guía (${cachedPhotos.length})</b></span>
+          ${cachedPhotos.length > 1 ? `<button type="button" class="btn btn-sm btn-primary" onclick="shareSearchTripPhotos(${t.row_num}, -1)">📤 Compartir todas</button>` : ''}
+        </div>
+        <div class="search-photo-grid">
+          ${cachedPhotos.map((ph, idx) => `
+            <div class="search-photo-card">
+              <img src="${ph.dataUrl}" alt="${escapeHtml(ph.name)}" onclick="openSearchTripPhotoLightbox(${t.row_num}, ${idx})" />
+              <div class="search-photo-card-bar">
+                <button type="button" class="btn btn-primary" onclick="shareSearchTripPhotos(${t.row_num}, ${idx})" title="Compartir">📤</button>
+                <button type="button" class="btn btn-outline" onclick="downloadSearchTripPhoto(${t.row_num}, ${idx})" title="Descargar">💾</button>
+              </div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
 
   return `
     <div class="fuel-hist-card ${isOpen ? 'open' : ''}">
@@ -9166,19 +9256,128 @@ function _renderSearchTripCardHtml(t, matchedTokenLabel = '') {
           <div class="search-detail-item"><span class="lbl">Detalle (Col J)</span>${escapeHtml(t.detalle_col_j || '—')}</div>
           <div class="search-detail-item"><span class="lbl">Adicional (Col L)</span>${escapeHtml(t.detalle_col_l || '—')}</div>
           <div class="search-detail-item"><span class="lbl">Pago chofer (Col O)</span>${escapeHtml(t.pago_chofer || 'NO')}</div>
-          <div class="search-detail-item"><span class="lbl">Ubicación Sheets</span>Fila #${t.row_num}${t.fotos_count ? ` · 📷 ${t.fotos_count} foto(s)` : ''}</div>
+          <div class="search-detail-item"><span class="lbl">Ubicación Sheets</span>Fila #${t.row_num}${hasPhotos ? ` · <a href="javascript:void(0)" onclick="loadAndViewSearchTripPhotos(${t.row_num})" style="color:#60a5fa; text-decoration:underline;">📷 ${t.fotos_count} foto(s)</a>` : ''}</div>
           ${isFact ? `
             <div class="search-detail-item"><span class="lbl">Factura / Fecha</span>N° ${escapeHtml(t.numero_factura)} · ${_formatDateCl(t.fecha_factura)}</div>
             <div class="search-detail-item"><span class="lbl">Estado cobro</span>${t.pagada ? '🟢 Pagada' : '🔴 Impaga'}${t.cobranza_nota ? ` (${escapeHtml(t.cobranza_nota)})` : ''}</div>
           ` : ''}
         </div>
+        ${photosGalleryHtml}
         <div class="btn-row" style="margin-top:10px;">
-          ${canEditPending ? `<button type="button" class="btn btn-sm btn-primary" onclick="openEditPendingFromSearch(${t.row_num})">✏️ Editar viaje</button>` : ''}
+          ${hasPhotos ? `<button type="button" class="btn btn-sm btn-primary" onclick="loadAndViewSearchTripPhotos(${t.row_num})">📷 Ver foto${t.fotos_count > 1 ? `s (${t.fotos_count})` : ''}</button>` : ''}
+          ${canEditPending ? `<button type="button" class="btn btn-sm btn-outline" onclick="openEditPendingFromSearch(${t.row_num})">✏️ Editar viaje</button>` : ''}
           <button type="button" class="btn btn-sm btn-outline" onclick="copySearchTripSummary(${t.row_num})">📋 Copiar resumen</button>
         </div>
       </div>
     </div>
   `;
+}
+
+async function loadAndViewSearchTripPhotos(rowNum) {
+  const t = state.search.trips.find((x) => x.row_num === rowNum);
+  if (!t || !Array.isArray(t.file_ids) || !t.file_ids.length) {
+    showToast('Este viaje no tiene fotos vinculadas en Drive.', 'err');
+    return;
+  }
+
+  let photos = state.search.photosCache[rowNum];
+  if (!photos) {
+    showLoader('Cargando foto(s) desde Drive...');
+    try {
+      const res = await apiCall('get_trip_photos', { file_ids: t.file_ids });
+      photos = (res.fotos || []).map((f, idx) => {
+        const mime = f.mime_type || 'image/jpeg';
+        return {
+          id: f.id,
+          name: f.name || `Guia_${t.numero_guia || rowNum}_foto${idx + 1}.jpg`,
+          mime_type: mime,
+          base64: f.base64,
+          dataUrl: `data:${mime};base64,${f.base64}`,
+          drive_url: f.drive_url || ''
+        };
+      });
+      state.search.photosCache[rowNum] = photos;
+    } catch (err) {
+      showToast(err.message || 'No se pudieron cargar las fotos desde Drive.', 'err');
+      return;
+    } finally {
+      hideLoader();
+    }
+  }
+
+  if (!photos || !photos.length) {
+    showToast('No se encontraron archivos disponibles en Drive para este viaje.', 'err');
+    return;
+  }
+
+  state.search.expanded.add(String(rowNum));
+  renderSearchTrips();
+
+  // Si hay 1 sola foto, abrirla directamente en pantalla grande con botones Compartir/Descargar
+  if (photos.length === 1) {
+    openSearchTripPhotoLightbox(rowNum, 0);
+  }
+}
+
+function openSearchTripPhotoLightbox(rowNum, idx) {
+  const t = state.search.trips.find((x) => x.row_num === rowNum);
+  const photos = state.search.photosCache[rowNum] || [];
+  const ph = photos[idx];
+  if (!ph) return;
+  const guiaLabel = t ? `Guía ${t.numero_guia || 'S/N'} · ${t.contenedor || ''}`.trim() : ph.name;
+  const cleanFile = t
+    ? `Guia_${String(t.numero_guia || rowNum).replace(/[^a-zA-Z0-9_-]/g, '')}_foto${idx + 1}.jpg`
+    : ph.name;
+  openLightbox(ph.dataUrl, `${guiaLabel} (Foto ${idx + 1}/${photos.length})`, {
+    dataUrl: ph.dataUrl,
+    filename: cleanFile,
+    title: guiaLabel,
+    shareText: t ? `Guía ${t.numero_guia || 'S/N'} — ${t.contenedor || ''} (${t.cliente || ''})` : '',
+    driveUrl: ph.drive_url || ''
+  });
+}
+
+async function shareSearchTripPhotos(rowNum, singleIdx = -1) {
+  const t = state.search.trips.find((x) => x.row_num === rowNum);
+  const photos = state.search.photosCache[rowNum] || [];
+  if (!photos.length) return;
+  const targetList = singleIdx >= 0 ? [photos[singleIdx]].filter(Boolean) : photos;
+  if (!targetList.length) return;
+
+  const guiaSafe = String((t && t.numero_guia) || rowNum).replace(/[^a-zA-Z0-9_-]/g, '');
+  const files = targetList.map((ph, i) => {
+    const num = singleIdx >= 0 ? singleIdx + 1 : i + 1;
+    return _dataUrlToFile(ph.dataUrl, `Guia_${guiaSafe}_foto${num}.jpg`, ph.mime_type || 'image/jpeg');
+  });
+
+  try {
+    if (navigator.canShare && navigator.canShare({ files })) {
+      await navigator.share({
+        files,
+        title: t ? `Guía ${t.numero_guia || 'S/N'}` : 'Foto de guía',
+        text: t ? `Guía ${t.numero_guia || 'S/N'} — ${t.contenedor || ''} (${t.cliente || ''})` : ''
+      });
+      return;
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+  }
+
+  targetList.forEach((ph, i) => {
+    const num = singleIdx >= 0 ? singleIdx + 1 : i + 1;
+    setTimeout(() => _triggerDownloadDataUrl(ph.dataUrl, `Guia_${guiaSafe}_foto${num}.jpg`), i * 180);
+  });
+  showToast(`💾 ${targetList.length} foto(s) descargada(s) — listas para compartir.`, 'ok');
+}
+
+function downloadSearchTripPhoto(rowNum, idx) {
+  const t = state.search.trips.find((x) => x.row_num === rowNum);
+  const photos = state.search.photosCache[rowNum] || [];
+  const ph = photos[idx];
+  if (!ph) return;
+  const guiaSafe = String((t && t.numero_guia) || rowNum).replace(/[^a-zA-Z0-9_-]/g, '');
+  _triggerDownloadDataUrl(ph.dataUrl, `Guia_${guiaSafe}_foto${idx + 1}.jpg`);
+  showToast('💾 Foto descargada.', 'ok');
 }
 
 function renderSearchTrips() {
