@@ -9022,6 +9022,32 @@ async function loadSearchTrips(showSuccessToast = false) {
     showToast('Primero conéctate en Ajustes.', 'err');
     return;
   }
+  if (showSuccessToast) {
+    // Al presionar "Actualizar", limpiar búsqueda y filtros para dejar la pantalla en blanco
+    state.search.query = '';
+    state.search.status = 'ALL';
+    state.search.month = 'ALL';
+    state.search.batchText = '';
+    state.search.batchTokens = [];
+    state.search.limit = 10;
+    state.search.expanded.clear();
+    const inp = document.getElementById('searchTripsInput');
+    if (inp) inp.value = '';
+    const clr = document.getElementById('btnClearSearchSingle');
+    if (clr) clr.style.display = 'none';
+    const hint = document.getElementById('searchSingleBatchHint');
+    if (hint) {
+      hint.style.display = 'none';
+      hint.innerHTML = '';
+    }
+    const ta = document.getElementById('searchBatchTextarea');
+    if (ta) ta.value = '';
+    document.querySelectorAll('#searchStatusChips .chip').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.status === 'ALL');
+    });
+    const mSel = document.getElementById('searchMonthFilter');
+    if (mSel) mSel.value = 'ALL';
+  }
   showLoader('Cargando registro de viajes...');
   try {
     const res = await apiCall('search_trips', {});
