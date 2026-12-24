@@ -9301,6 +9301,15 @@ function renderSearchTrips() {
   const stFilter = state.search.status || 'ALL';
   const mFilter = state.search.month || 'ALL';
 
+  // Sin búsqueda ni filtro activo: mantener la pantalla limpia en vez de listar los 900+ viajes
+  if (!rawQ && stFilter === 'ALL' && mFilter === 'ALL') {
+    if (sumEl) {
+      sumEl.textContent = `Base lista: ${all.length} viaje(s) cargados desde Registro Viajes.`;
+    }
+    listEl.innerHTML = '<p class="muted">Escribe un <b>N° de guía, contenedor, factura, cliente, chofer, patente o nave</b> para buscar — o selecciona un filtro (ej. <b>Pendientes</b> o un mes).</p>';
+    return;
+  }
+
   const filtered = all.filter((t) => {
     if (stFilter === 'PENDIENTE' && t.estado !== 'PENDIENTE') return false;
     if (stFilter === 'FACTURADA' && t.estado !== 'FACTURADA') return false;
