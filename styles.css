@@ -924,11 +924,37 @@ textarea {
   margin-bottom: 3px;
 }
 
+.hero-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .hero-title {
   margin: 0;
   font-size: 20px;
   font-weight: 800;
   letter-spacing: -0.02em;
+}
+
+.hero-year-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #93c5fd;
+  background: rgba(59, 130, 246, 0.16);
+  border: 1px solid rgba(96, 165, 250, 0.35);
+}
+
+.hero-year-badge.is-test {
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(251, 191, 36, 0.4);
 }
 
 .hero-sub {

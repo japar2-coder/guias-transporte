@@ -904,6 +904,25 @@ async function testConnection(silent = false) {
     if (invBanner) invBanner.style.display = 'none';
 
     const info = res.status || {};
+    const yearBadge = document.getElementById('homeYearBadge');
+    if (yearBadge) {
+      const sheetName = String(info.spreadsheet_name || '').trim();
+      const yearMatch = sheetName.match(/\b(20\d{2})\b/);
+      const isTest = /PRUEBA/i.test(sheetName);
+      if (yearMatch) {
+        yearBadge.textContent = isTest ? `${yearMatch[1]} PRUEBA` : yearMatch[1];
+        yearBadge.title = sheetName;
+        yearBadge.classList.toggle('is-test', isTest);
+        yearBadge.style.display = 'inline-flex';
+      } else if (sheetName) {
+        yearBadge.textContent = sheetName;
+        yearBadge.title = sheetName;
+        yearBadge.classList.toggle('is-test', isTest);
+        yearBadge.style.display = 'inline-flex';
+      } else {
+        yearBadge.style.display = 'none';
+      }
+    }
     document.getElementById('connDetails').innerHTML = `
       <div><b>Sesión:</b> ${escapeHtml(state.authUser.nombre)} ${state.authUser.is_admin ? '(Admin General)' : '(Usuario)'}</div>
       <div><b>Planilla:</b> ${escapeHtml(info.spreadsheet_name || 'Conectada')}</div>
