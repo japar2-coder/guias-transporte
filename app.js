@@ -30,6 +30,8 @@ const state = {
   capturedSiiPdf: null, // { base64, filename, sizeBytes, folio }
   // Etapa 3
   invoicedGroups: [],
+  invoiceFilesCache: {},
+  invoicePdfModalState: null,
   reparosLog: [],
   invFilterMonth: 'ALL',
   invLimit: 10,
@@ -618,6 +620,7 @@ function logoutPinSession() {
   state.authUser = null;
   state.pendingTrips = [];
   state.invoicedGroups = [];
+  state.invoiceFilesCache = {};
   state.search.trips = [];
   state.search.loaded = false;
   state.search.photosCache = {};
@@ -3357,14 +3360,10 @@ function renderPagosSection() {
               <div class="small muted">
                 Guías: ${g.viajes.map((v) => escapeHtml(v.numero_guia || 'S/N')).join(', ')}
               </div>
-              ${
-                isAdmin()
-                  ? `<div class="fuel-hist-actions">
-                      ${paidBtn}
-                      ${reminderBtns}
-                    </div>`
-                  : ''
-              }
+              <div class="fuel-hist-actions">
+                <button class="btn btn-sm btn-primary" onclick="openInvoicePdfViewer('${escapeHtml(g.numero_factura)}', '${escapeHtml(g.cliente)}')">📄 Ver / Compartir Factura</button>
+                ${isAdmin() ? `${paidBtn}${reminderBtns}` : ''}
+              </div>
             </div>
           </div>
         `;
@@ -9438,6 +9437,202 @@ function downloadSearchTripPhoto(rowNum, idx) {
   const guiaSafe = String((t && t.numero_guia) || rowNum).replace(/[^a-zA-Z0-9_-]/g, '');
   _triggerDownloadDataUrl(ph.dataUrl, `Guia_${guiaSafe}_foto${idx + 1}.jpg`);
   showToast('💾 Foto descargada.', 'ok');
+}
+
+/* ==================== VISOR Y COMPARTIR PDF DE FACTURAS (PAGOS) ==================== */
+
+async function openInvoicePdfViewer(factNum, cliente) {
+  const key = `${factNum}|${cliente}`;
+  let data = state.invoiceFilesCache[key];
+
+  if (!data) {
+    showLoader(`Buscando PDF de Factura ${factNum} en Drive...`);
+    try {
+      const res = await apiCall('get_invoice_files', {
+        numero_factura: factNum,
+        cliente
+      });
+      data = {
+        numero_factura: res.numero_factura || factNum,
+        cliente,
+        factura_pdf: res.factura_pdf || null,
+        guias_pdf: res.guias_pdf || null
+      };
+      state.invoiceFilesCache[key] = data;
+    } catch (err) {
+      showToast(err.message || 'No se pudo obtener el PDF desde Drive.', 'err');
+      return;
+    } finally {
+      hideLoader();
+    }
+  }
+
+  if (!data.factura_pdf && !data.guias_pdf) {
+    showToast(`No se encontró el archivo PDF de la Factura N° ${factNum} en Drive.`, 'err');
+    return;
+  }
+
+  state.invoicePdfModalState = {
+    numero_factura: factNum,
+    cliente,
+    factura_pdf: data.factura_pdf,
+    guias_pdf: data.guias_pdf,
+    activeDoc: data.factura_pdf ? 'factura' : 'guias',
+    pageNum: 1,
+    totalPages: 1
+  };
+
+  document.getElementById('invoicePdfModal').classList.add('open');
+  await _renderInvoicePdfModal();
+}
+
+async function switchInvoicePdfDoc(docType) {
+  if (!state.invoicePdfModalState) return;
+  state.invoicePdfModalState.activeDoc = docType === 'guias' ? 'guias' : 'factura';
+  state.invoicePdfModalState.pageNum = 1;
+  await _renderInvoicePdfModal();
+}
+
+async function stepInvoicePdfPage(delta) {
+  const st = state.invoicePdfModalState;
+  if (!st) return;
+  const next = st.pageNum + delta;
+  if (next < 1 || next > st.totalPages) return;
+  st.pageNum = next;
+  await _renderInvoicePdfModal();
+}
+
+async function _renderInvoicePdfModal() {
+  const st = state.invoicePdfModalState;
+  if (!st) return;
+
+  const doc = st.activeDoc === 'guias' ? st.guias_pdf : st.factura_pdf;
+  if (!doc) return;
+
+  const titleEl = document.getElementById('invPdfModalTitle');
+  if (titleEl) {
+    const label = st.activeDoc === 'guias' ? 'PDF Guías' : 'Factura';
+    titleEl.textContent = `${label} N° ${st.numero_factura} · ${st.cliente}`;
+  }
+
+  const switchEl = document.getElementById('invPdfDocSwitch');
+  if (switchEl) {
+    if (st.factura_pdf && st.guias_pdf) {
+      switchEl.style.display = 'flex';
+      switchEl.innerHTML = `
+        <button type="button" class="chip ${st.activeDoc === 'factura' ? 'active' : ''}" onclick="switchInvoicePdfDoc('factura')">📄 Factura PDF</button>
+        <button type="button" class="chip ${st.activeDoc === 'guias' ? 'active' : ''}" onclick="switchInvoicePdfDoc('guias')">📎 PDF Guías</button>
+      `;
+    } else {
+      switchEl.style.display = 'none';
+      switchEl.innerHTML = '';
+    }
+  }
+
+  const actEl = document.getElementById('invPdfActions');
+  if (actEl) {
+    actEl.innerHTML = `
+      <button type="button" class="btn btn-sm btn-primary" onclick="shareInvoicePdfDoc('${st.activeDoc}')">📤 Compartir ${st.activeDoc === 'guias' ? 'Guías' : 'Factura'}</button>
+      ${st.factura_pdf && st.guias_pdf ? `<button type="button" class="btn btn-sm btn-success" onclick="shareInvoicePdfDoc('both')">📤 Compartir Ambos</button>` : ''}
+      <button type="button" class="btn btn-sm btn-outline" onclick="downloadInvoicePdfDoc('${st.activeDoc}')">💾 Descargar</button>
+      ${doc.drive_url ? `<a class="btn btn-sm btn-outline" href="${escapeHtml(doc.drive_url)}" target="_blank" rel="noopener" style="text-decoration:none;">🔗 Drive</a>` : ''}
+    `;
+  }
+
+  const wrap = document.getElementById('invPdfPreviewWrap');
+  const navEl = document.getElementById('invPdfPageNav');
+  const pageLbl = document.getElementById('invPdfPageLabel');
+  if (wrap) wrap.innerHTML = '<p class="muted small">Renderizando PDF...</p>';
+
+  try {
+    const pdfjsLib = await ensurePdfJsLoaded();
+    const bytes = base64ToUint8Array(doc.base64);
+    const pdf = await pdfjsLib.getDocument({ data: bytes }).promise;
+    st.totalPages = pdf.numPages || 1;
+    if (st.pageNum > st.totalPages) st.pageNum = 1;
+
+    const page = await pdf.getPage(st.pageNum);
+    const viewport = page.getViewport({ scale: 1.5 });
+    const canvas = document.createElement('canvas');
+    canvas.width = viewport.width;
+    canvas.height = viewport.height;
+    canvas.style.maxWidth = '100%';
+    canvas.style.height = 'auto';
+    canvas.style.borderRadius = '6px';
+    canvas.style.background = '#ffffff';
+    const ctx = canvas.getContext('2d');
+    await page.render({ canvasContext: ctx, viewport }).promise;
+
+    if (wrap) {
+      wrap.innerHTML = '';
+      wrap.appendChild(canvas);
+    }
+    if (navEl && pageLbl) {
+      if (st.totalPages > 1) {
+        navEl.style.display = 'flex';
+        pageLbl.textContent = `Página ${st.pageNum} de ${st.totalPages}`;
+      } else {
+        navEl.style.display = 'none';
+      }
+    }
+  } catch (err) {
+    if (wrap) {
+      wrap.innerHTML = `<p class="muted small">No se pudo previsualizar el PDF aquí (${escapeHtml(err.message || err)}). Puedes usar <b>Compartir</b>, <b>Descargar</b> o <b>Drive</b>.</p>`;
+    }
+    if (navEl) navEl.style.display = 'none';
+  }
+}
+
+function _pdfBase64ToFile(doc) {
+  const bytes = base64ToUint8Array(doc.base64);
+  return new File([bytes], doc.name || 'Factura.pdf', { type: doc.mime_type || 'application/pdf' });
+}
+
+function _downloadPdfDoc(doc) {
+  const dataUrl = `data:${doc.mime_type || 'application/pdf'};base64,${doc.base64}`;
+  _triggerDownloadDataUrl(dataUrl, doc.name || 'Factura.pdf');
+}
+
+async function shareInvoicePdfDoc(which = 'factura') {
+  const st = state.invoicePdfModalState;
+  if (!st) return;
+
+  const docs = [];
+  if (which === 'both') {
+    if (st.factura_pdf) docs.push(st.factura_pdf);
+    if (st.guias_pdf) docs.push(st.guias_pdf);
+  } else if (which === 'guias') {
+    if (st.guias_pdf) docs.push(st.guias_pdf);
+  } else {
+    if (st.factura_pdf) docs.push(st.factura_pdf);
+  }
+  if (!docs.length) return;
+
+  const files = docs.map(_pdfBase64ToFile);
+  try {
+    if (navigator.canShare && navigator.canShare({ files })) {
+      await navigator.share({
+        files,
+        title: `Factura N° ${st.numero_factura} - ${st.cliente}`,
+        text: `Adjunto ${docs.length > 1 ? 'Factura y Guías' : 'documento'} N° ${st.numero_factura} (${st.cliente}).`
+      });
+      return;
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+  }
+
+  docs.forEach((d, i) => setTimeout(() => _downloadPdfDoc(d), i * 220));
+  showToast(`💾 ${docs.length} PDF(s) descargado(s) — listos para compartir por WhatsApp o correo.`, 'ok');
+}
+
+function downloadInvoicePdfDoc(which = 'factura') {
+  const st = state.invoicePdfModalState;
+  if (!st) return;
+  const doc = which === 'guias' ? st.guias_pdf : st.factura_pdf;
+  if (!doc) return;
+  _downloadPdfDoc(doc);
+  showToast(`💾 Descargado: ${doc.name}`, 'ok');
 }
 
 function renderSearchTrips() {

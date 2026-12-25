@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=53" />
+  <link rel="stylesheet" href="./styles.css?v=54" />
 </head>
 <body>
   <header class="app-header">
@@ -1364,6 +1364,26 @@
     </div>
   </div>
 
+  <!-- Modal: Visor y Compartir Factura / Guías PDF (Mód. 0.1 Pagos) -->
+  <div id="invoicePdfModal" class="modal-backdrop" onclick="closeModal('invoicePdfModal')">
+    <div class="modal" style="max-width:780px;" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 id="invPdfModalTitle">Factura PDF</h3>
+        <button class="close-x" onclick="closeModal('invoicePdfModal')">&times;</button>
+      </div>
+      <div id="invPdfDocSwitch" class="chip-row" style="display:none; margin-bottom:10px;"></div>
+      <div id="invPdfPreviewWrap" style="background:#0b1220; border:1px solid var(--border); border-radius:10px; padding:8px; text-align:center; max-height:62vh; overflow:auto;">
+        <p class="muted small">Cargando vista previa...</p>
+      </div>
+      <div id="invPdfPageNav" style="display:none; justify-content:center; align-items:center; gap:10px; margin-top:8px;">
+        <button type="button" class="btn btn-sm btn-outline" onclick="stepInvoicePdfPage(-1)">◀ Anterior</button>
+        <span id="invPdfPageLabel" class="small muted"></span>
+        <button type="button" class="btn btn-sm btn-outline" onclick="stepInvoicePdfPage(1)">Siguiente ▶</button>
+      </div>
+      <div id="invPdfActions" class="btn-row" style="margin-top:12px; justify-content:flex-end; flex-wrap:wrap;"></div>
+    </div>
+  </div>
+
   <!-- Modal: Editar / Reparo previo de viaje pendiente -->
   <div id="editPendingModal" class="modal-backdrop" onclick="closeModal('editPendingModal')">
     <div class="modal" onclick="event.stopPropagation()">
@@ -1963,6 +1983,6 @@
   </div>
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=53"></script>
+  <script src="./app.js?v=54"></script>
 </body>
 </html>
