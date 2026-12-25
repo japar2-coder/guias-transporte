@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=51" />
+  <link rel="stylesheet" href="./styles.css?v=52" />
 </head>
 <body>
   <header class="app-header">
@@ -1365,9 +1365,10 @@
   <div id="editPendingModal" class="modal-backdrop" onclick="closeModal('editPendingModal')">
     <div class="modal" onclick="event.stopPropagation()">
       <div class="modal-header">
-        <h3>Editar Viaje Pendiente (Reparo Previo)</h3>
+        <h3 id="editPendingModalTitle">Editar Viaje Pendiente (Reparo Previo)</h3>
         <button class="close-x" onclick="closeModal('editPendingModal')">&times;</button>
       </div>
+      <div id="epInvoicedWarning" style="display:none; margin-bottom:10px; padding:10px 12px; border-radius:10px; background:rgba(245,158,11,0.12); border:1px solid rgba(245,158,11,0.45); color:#fde68a; font-size:12px; line-height:1.4;"></div>
       <input type="hidden" id="epRow" />
       <div class="form-grid">
         <div class="field">
@@ -1959,6 +1960,6 @@
   </div>
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=51"></script>
+  <script src="./app.js?v=52"></script>
 </body>
 </html>

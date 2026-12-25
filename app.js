@@ -2607,9 +2607,26 @@ async function copySiiKey(key, btnEl) {
   }
 }
 
-function openEditPendingModal(rowNum) {
-  const t = state.pendingTrips.find((x) => x.row_num === rowNum);
+function openEditPendingModal(rowNum, tripObj = null) {
+  const t = tripObj || state.pendingTrips.find((x) => x.row_num === rowNum) || state.search.trips.find((x) => x.row_num === rowNum);
   if (!t) return;
+  const isFact = Boolean(String(t.numero_factura || '').trim());
+  const titleEl = document.getElementById('editPendingModalTitle');
+  const warnEl = document.getElementById('epInvoicedWarning');
+  if (titleEl) {
+    titleEl.textContent = isFact
+      ? `Editar Viaje Facturado (Fact. N° ${t.numero_factura})`
+      : 'Editar Viaje Pendiente (Reparo Previo)';
+  }
+  if (warnEl) {
+    if (isFact) {
+      warnEl.style.display = 'block';
+      warnEl.innerHTML = `⚠️ <b>Guía ya facturada (Fact. N° ${escapeHtml(t.numero_factura)}).</b> Puedes corregir libremente Depósito, Chofer, Camión, Nave, Fechas o Detalles. Si modificas Cliente, Guía, Contenedor o Valor Neto, recuerda que la factura emitida en el SII no cambia automáticamente.`;
+    } else {
+      warnEl.style.display = 'none';
+      warnEl.innerHTML = '';
+    }
+  }
   document.getElementById('epRow').value = t.row_num;
   populateEpClienteSelect(t.cliente || '');
   document.getElementById('epGuia').value = t.numero_guia || '';
@@ -2741,9 +2758,11 @@ async function submitEditPending() {
     });
     closeModal('editPendingModal');
     showToast('Viaje actualizado correctamente.', 'ok');
-    await loadPendingTrips();
+    state.invoicedGroups = [];
     if (document.getElementById('tab-buscar')?.classList.contains('active')) {
       await loadSearchTrips(false);
+    } else {
+      await loadPendingTrips();
     }
   } catch (err) {
     showToast(err.message, 'err');
@@ -9199,17 +9218,13 @@ function copySearchTripSummary(rowNum) {
   }
 }
 
-async function openEditPendingFromSearch(rowNum) {
-  let exists = state.pendingTrips.some((x) => x.row_num === rowNum);
-  if (!exists) {
-    await loadPendingTrips();
-    exists = state.pendingTrips.some((x) => x.row_num === rowNum);
-  }
-  if (!exists) {
-    showToast('Este viaje ya no figura como pendiente.', 'err');
+function openEditPendingFromSearch(rowNum) {
+  const t = state.search.trips.find((x) => x.row_num === rowNum);
+  if (!t) {
+    showToast('No se encontró este viaje en el buscador.', 'err');
     return;
   }
-  openEditPendingModal(rowNum);
+  openEditPendingModal(rowNum, t);
 }
 
 function _renderSearchTripCardHtml(t, matchedTokenLabel = '') {
@@ -9228,7 +9243,7 @@ function _renderSearchTripCardHtml(t, matchedTokenLabel = '') {
     ? `<span class="badge badge-info" style="opacity:0.85;">Match: ${escapeHtml(matchedTokenLabel)}</span>`
     : '';
 
-  const canEditPending = !isFact && (hasPerm('viajes_editar') || isAdmin());
+  const canEditTrip = hasPerm('viajes_editar') || isAdmin();
   const cachedPhotos = state.search.photosCache[t.row_num] || null;
   const hasPhotos = Number(t.fotos_count) > 0 && Array.isArray(t.file_ids) && t.file_ids.length > 0;
 
@@ -9291,7 +9306,7 @@ function _renderSearchTripCardHtml(t, matchedTokenLabel = '') {
         ${photosGalleryHtml}
         <div class="btn-row" style="margin-top:10px;">
           ${hasPhotos ? `<button type="button" class="btn btn-sm btn-primary" onclick="loadAndViewSearchTripPhotos(${t.row_num})">📷 Ver foto${t.fotos_count > 1 ? `s (${t.fotos_count})` : ''}</button>` : ''}
-          ${canEditPending ? `<button type="button" class="btn btn-sm btn-outline" onclick="openEditPendingFromSearch(${t.row_num})">✏️ Editar viaje</button>` : ''}
+          ${canEditTrip ? `<button type="button" class="btn btn-sm btn-outline" onclick="openEditPendingFromSearch(${t.row_num})">✏️ Editar viaje</button>` : ''}
           <button type="button" class="btn btn-sm btn-outline" onclick="copySearchTripSummary(${t.row_num})">📋 Copiar resumen</button>
         </div>
       </div>
