@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=54" />
+  <link rel="stylesheet" href="./styles.css?v=55" />
 </head>
 <body>
   <header class="app-header">
@@ -404,7 +404,7 @@
       <div class="card">
         <div class="card-title">
           <span>Directorio de Clientes (Carpetas y Correos)</span>
-          <button class="btn btn-sm btn-outline" onclick="addClientConfigRow()">+ Cliente</button>
+          <button class="btn btn-sm btn-outline btn-ajustes-edit" onclick="addClientConfigRow()">+ Cliente</button>
         </div>
         <p class="muted" style="margin:0 0 10px;">
           Configura la carpeta en <b>Facturas Sociedad</b> y los correos destinatarios de cada cliente (separados por coma). Se sincroniza con la pestaña <code>App_Config_Clientes</code> de tu Google Sheet.
@@ -413,7 +413,7 @@
           <input id="clientConfigSearch" type="text" placeholder="Buscar cliente o RUT..." oninput="renderClientConfigs()" />
         </div>
         <div id="clientConfigList"></div>
-        <button class="btn btn-success btn-block" onclick="saveClientConfigs()">💾 Guardar Directorio en Google Sheets</button>
+        <button class="btn btn-success btn-block btn-ajustes-edit" onclick="saveClientConfigs()">💾 Guardar Directorio en Google Sheets</button>
       </div>
     </section>
 
@@ -421,13 +421,18 @@
       <div class="card">
         <div class="card-title">
           <span>Flota Propia y Empresas (RUTs)</span>
-          <button class="btn btn-sm btn-outline" onclick="addFlotaRow()">+ Equipo</button>
+          <button class="btn btn-sm btn-outline btn-ajustes-edit" onclick="addFlotaRow()">+ Equipo</button>
         </div>
         <p class="muted" style="margin:0 0 10px;">
           Administra camiones y semirremolques con su empresa, RUT y dueño para Combustible y Mantenimiento de Equipos. Se guardan en <code>App_Flota_Empresas</code>.
         </p>
+        <div id="flotaTypeFilterChips" class="chip-row" style="margin-bottom:10px;">
+          <button type="button" class="chip active" data-filter="TODOS" onclick="setFlotaTypeFilter('TODOS')">Todos</button>
+          <button type="button" class="chip" data-filter="CAMION" onclick="setFlotaTypeFilter('CAMION')">🚛 Camiones</button>
+          <button type="button" class="chip" data-filter="SEMIRREMOLQUE" onclick="setFlotaTypeFilter('SEMIRREMOLQUE')">🚚 Semirremolques</button>
+        </div>
         <div id="flotaConfigList"></div>
-        <button class="btn btn-success btn-block" onclick="saveFlotaConfigs()">💾 Guardar Flota en Google Sheets</button>
+        <button class="btn btn-success btn-block btn-ajustes-edit" onclick="saveFlotaConfigs()">💾 Guardar Flota en Google Sheets</button>
       </div>
     </section>
 
@@ -435,7 +440,7 @@
       <div class="card">
         <div class="card-title">
           <span>Choferes (RUT y Patente)</span>
-          <button class="btn btn-sm btn-outline" onclick="addChoferRow()">+ Chofer</button>
+          <button class="btn btn-sm btn-outline btn-ajustes-edit" onclick="addChoferRow()">+ Chofer</button>
         </div>
         <p class="muted" style="margin:0 0 10px;">
           Administra los choferes de la empresa y terceros: alias en planilla, nombre completo, RUT, patente asignada y apodos para la IA. Se guardan en <code>App_Choferes</code>.
@@ -452,7 +457,7 @@
         </div>
         <div id="choferesConfigList"></div>
         <div id="choferesMoreWrap" style="margin-top:8px;"></div>
-        <button class="btn btn-success btn-block" style="margin-top:10px;" onclick="saveChoferesConfig()">💾 Guardar Choferes en Google Sheets</button>
+        <button class="btn btn-success btn-block btn-ajustes-edit" style="margin-top:10px;" onclick="saveChoferesConfig()">💾 Guardar Choferes en Google Sheets</button>
       </div>
     </section>
 
@@ -1983,6 +1988,6 @@
   </div>
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=54"></script>
+  <script src="./app.js?v=55"></script>
 </body>
 </html>

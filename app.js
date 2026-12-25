@@ -55,6 +55,8 @@ const state = {
   choferesSearch: '',
   choferesLimit: 10,
   choferesExpanded: new Set(),
+  // Ajustes: Flota
+  flotaTypeFilter: 'TODOS',
   reparosLimit: 10,
   reparosExpanded: new Set(),
   clientsExpanded: new Set(),
@@ -447,24 +449,31 @@ function applyPermissionsUI() {
     } else {
       tFactTitle.textContent = 'Viajes y Guías';
       tFactDesc.textContent = hasPerm('viajes_capturar')
-        ? 'Capturar guías con IA y consultar viajes / facturas'
-        : 'Consultar viajes pendientes e historial de facturas';
+        ? 'Capturar guías con IA, pendientes y buscador'
+        : 'Consultar viajes pendientes y buscar guías';
     }
   }
 
+  const canSeeAjustesSub = admin || hasPerm('ajustes_ver') || hasPerm('ajustes_editar');
+  const canEditAjustesSub = admin || hasPerm('ajustes_editar');
   const tAjTitle = document.getElementById('tile-ajustes-title');
   const tAjDesc = document.getElementById('tile-ajustes-desc');
   if (tAjTitle && tAjDesc) {
     if (admin) {
       tAjTitle.textContent = 'Ajustes, Clientes y Flota';
-      tAjDesc.textContent = 'Conexión Google, clientes, flota y permisos de usuarios';
+      tAjDesc.textContent = 'Conexión Google, clientes, flota, choferes y permisos de usuarios';
+    } else if (canSeeAjustesSub) {
+      tAjTitle.textContent = 'Ajustes, Clientes y Flota';
+      tAjDesc.textContent = canEditAjustesSub
+        ? 'Conexión, clientes, flota y choferes'
+        : 'Consulta de clientes, flota, choferes y sesión';
     } else {
       tAjTitle.textContent = 'Mi Conexión y Sesión';
       tAjDesc.textContent = 'Estado de conexión, permisos activos y cambio de PIN';
     }
   }
 
-  // Navegación Módulo Viajes / Facturación
+  // Navegación Módulo Viajes / Facturación (Pagos y Reparos/Historial son solo Admin)
   const navBtnCap = document.querySelector('#nav-facturacion .nav-btn[data-tab="capturar"]');
   const navBtnFact = document.querySelector('#nav-facturacion .nav-btn[data-tab="facturar"]');
   const navBtnPag = document.querySelector('#nav-facturacion .nav-btn[data-tab="pagos"]');
@@ -472,8 +481,8 @@ function applyPermissionsUI() {
   const navBtnBusc = document.querySelector('#nav-facturacion .nav-btn[data-tab="buscar"]');
   if (navBtnCap) navBtnCap.style.display = hasPerm('viajes_capturar') ? 'flex' : 'none';
   if (navBtnFact) navBtnFact.style.display = (hasPerm('viajes_ver') || hasPerm('viajes_editar') || admin) ? 'flex' : 'none';
-  if (navBtnPag) navBtnPag.style.display = (hasPerm('viajes_ver') || admin) ? 'flex' : 'none';
-  if (navBtnRep) navBtnRep.style.display = (hasPerm('viajes_ver') || admin) ? 'flex' : 'none';
+  if (navBtnPag) navBtnPag.style.display = admin ? 'flex' : 'none';
+  if (navBtnRep) navBtnRep.style.display = admin ? 'flex' : 'none';
   if (navBtnBusc) navBtnBusc.style.display = (hasPerm('viajes_ver') || hasPerm('viajes_editar') || admin) ? 'flex' : 'none';
 
   const lblFact = document.getElementById('navLabelFacturar');
@@ -560,15 +569,20 @@ function applyPermissionsUI() {
     b.style.display = canEditIns ? 'inline-flex' : 'none';
   });
 
-  // Navegación Ajustes (solo Admin ve Clientes, Flota, Choferes y Usuarios)
+  // Navegación Ajustes (Clientes, Flota y Choferes según permiso; Usuarios solo Admin)
   const navAj = document.getElementById('nav-ajustes');
-  ['ajustes-clientes', 'ajustes-flota', 'ajustes-choferes', 'ajustes-usuarios'].forEach((t) => {
+  ['ajustes-clientes', 'ajustes-flota', 'ajustes-choferes'].forEach((t) => {
     const b = document.querySelector(`#nav-ajustes .nav-btn[data-tab="${t}"]`);
-    if (b) b.style.display = admin ? 'flex' : 'none';
+    if (b) b.style.display = canSeeAjustesSub ? 'flex' : 'none';
   });
+  const navAjUsers = document.querySelector('#nav-ajustes .nav-btn[data-tab="ajustes-usuarios"]');
+  if (navAjUsers) navAjUsers.style.display = admin ? 'flex' : 'none';
   if (navAj && state.currentModule === 'ajustes') {
-    navAj.style.display = admin ? 'flex' : 'none';
+    navAj.style.display = canSeeAjustesSub ? 'flex' : 'none';
   }
+  document.querySelectorAll('.btn-ajustes-edit').forEach((b) => {
+    b.style.display = canEditAjustesSub ? '' : 'none';
+  });
 
   // Tarjeta "Mis Permisos Activos" para usuarios no-admin
   const myPermCard = document.getElementById('myPermissionsCard');
@@ -592,6 +606,8 @@ function applyPermissionsUI() {
       if (hasPerm('insumos_ver')) badges.push('<span class="badge badge-info">📦 Ver insumos y stock</span>');
       if (hasPerm('insumos_comprar') || hasPerm('mant_comprar')) badges.push('<span class="badge badge-ok">🛒 Compras insumos</span>');
       if (hasPerm('insumos_editar')) badges.push('<span class="badge badge-warn">✏️ Editar bodega</span>');
+      if (hasPerm('ajustes_ver')) badges.push('<span class="badge badge-info">⚙️ Ver Clientes, Flota y Choferes</span>');
+      if (hasPerm('ajustes_editar')) badges.push('<span class="badge badge-warn">✏️ Editar Clientes, Flota y Choferes</span>');
       myPermList.innerHTML = badges.length
         ? badges.join('')
         : '<span class="small muted">Sin módulos habilitados aún. Pide al Administrador que active tus permisos.</span>';
@@ -604,6 +620,11 @@ function applyPermissionsUI() {
   if (logoutBtn) logoutBtn.style.display = state.connected ? 'inline-flex' : 'none';
 
   // Re-renderizar listas ya cargadas para aplicar visibilidad de botones
+  if (state.connected) {
+    renderClientConfigs();
+    renderFlotaConfigs();
+    renderChoferesConfig();
+  }
   if (state.pendingTrips.length) renderPendingSection();
   if (state.invoicedGroups.length) renderInvoicedHistory();
   if (state.fuel.dashboard) {
@@ -709,10 +730,13 @@ function openModule(mod) {
       loadFlujoDashboard(false);
     }
   } else if (mod === 'ajustes') {
+    const canSeeAj = isAdmin() || hasPerm('ajustes_ver') || hasPerm('ajustes_editar');
     backBtn.style.display = 'inline-flex';
-    titleEl.textContent = isAdmin() ? 'Ajustes y Flota' : 'Mi Conexión';
-    subEl.textContent = isAdmin() ? 'Conexión · Clientes · Flota · Usuarios' : 'Sesión y permisos';
-    if (navAj) navAj.style.display = isAdmin() ? 'flex' : 'none';
+    titleEl.textContent = canSeeAj ? 'Ajustes y Flota' : 'Mi Conexión';
+    subEl.textContent = isAdmin()
+      ? 'Conexión · Clientes · Flota · Choferes · Usuarios'
+      : (canSeeAj ? 'Conexión · Clientes · Flota · Choferes' : 'Sesión y permisos');
+    if (navAj) navAj.style.display = canSeeAj ? 'flex' : 'none';
     switchTab('ajustes-conexion');
   }
 }
@@ -723,8 +747,15 @@ function switchTab(tabName) {
     openModule('ajustes');
     return;
   }
-  if (!isAdmin() && (tabName === 'ajustes-clientes' || tabName === 'ajustes-flota' || tabName === 'ajustes-choferes' || tabName === 'ajustes-usuarios' || tabName.startsWith('flujo-'))) {
+  const canSeeAjSub = isAdmin() || hasPerm('ajustes_ver') || hasPerm('ajustes_editar');
+  if (!isAdmin() && (tabName === 'ajustes-usuarios' || tabName.startsWith('flujo-'))) {
     tabName = tabName.startsWith('flujo-') ? 'inicio' : 'ajustes-conexion';
+  }
+  if (!canSeeAjSub && (tabName === 'ajustes-clientes' || tabName === 'ajustes-flota' || tabName === 'ajustes-choferes')) {
+    tabName = 'ajustes-conexion';
+  }
+  if (!isAdmin() && (tabName === 'pagos' || tabName === 'reparos')) {
+    tabName = getDefaultTabForModule('facturacion');
   }
   const navFact = document.getElementById('nav-facturacion');
   const navComb = document.getElementById('nav-combustible');
@@ -1011,6 +1042,7 @@ function renderClientConfigs() {
     return;
   }
 
+  const ro = !(isAdmin() || hasPerm('ajustes_editar'));
   container.innerHTML = rows
     .map(({ c, idx }) => {
       const isOpen = state.clientsExpanded.has(idx) || !c.cliente;
@@ -1031,6 +1063,7 @@ function renderClientConfigs() {
           </div>
         </div>
         <div class="fuel-hist-details" style="padding-top:10px;">
+          <fieldset ${ro ? 'disabled' : ''} style="border:0; padding:0; margin:0; min-width:0;">
           <div class="form-grid">
             <div class="field">
               <label>Cliente (Planilla)</label>
@@ -1068,6 +1101,7 @@ function renderClientConfigs() {
               <input type="text" value="${escapeHtml(c.correos_cc || '')}" onchange="state.catalog.client_configs[${idx}].correos_cc = this.value.trim()" />
             </div>
           </div>
+          </fieldset>
         </div>
       </div>
     `;
@@ -3656,19 +3690,53 @@ function getActiveOwnEquipos() {
   return getActiveOwnFleet();
 }
 
+function setFlotaTypeFilter(val) {
+  state.flotaTypeFilter = val || 'TODOS';
+  renderFlotaConfigs();
+}
+
 function renderFlotaConfigs() {
   const container = document.getElementById('flotaConfigList');
   if (!container) return;
   const list = state.catalog.flota_empresas || [];
+
+  const totalCount = list.length;
+  const camionesCount = list.filter((f) => (f.tipo_equipo || 'CAMION') !== 'SEMIRREMOLQUE').length;
+  const semisCount = totalCount - camionesCount;
+  const flt = state.flotaTypeFilter || 'TODOS';
+  document.querySelectorAll('#flotaTypeFilterChips .chip').forEach((btn) => {
+    const df = btn.dataset.filter;
+    btn.classList.toggle('active', df === flt);
+    if (df === 'TODOS') btn.textContent = `Todos (${totalCount})`;
+    else if (df === 'CAMION') btn.textContent = `🚛 Camiones (${camionesCount})`;
+    else if (df === 'SEMIRREMOLQUE') btn.textContent = `🚚 Semirremolques (${semisCount})`;
+  });
+
   if (!list.length) {
     container.innerHTML = '<p class="muted">Conecta tu Apps Script para cargar los equipos y RUTs.</p>';
     return;
   }
 
-  container.innerHTML = list
+  const indexed = list
+    .map((f, idx) => ({ f, idx }))
+    .filter(({ f }) => {
+      const isSemi = f.tipo_equipo === 'SEMIRREMOLQUE';
+      if (flt === 'CAMION') return !isSemi;
+      if (flt === 'SEMIRREMOLQUE') return isSemi;
+      return true;
+    });
+
+  if (!indexed.length) {
+    container.innerHTML = '<p class="muted">No hay equipos en esta categoría. Toca <b>+ Equipo</b> para agregar uno.</p>';
+    return;
+  }
+
+  const ro = !(isAdmin() || hasPerm('ajustes_editar'));
+  container.innerHTML = indexed
     .map(
-      (f, idx) => `
+      ({ f, idx }) => `
       <div class="client-config-card">
+        <fieldset ${ro ? 'disabled' : ''} style="border:0; padding:0; margin:0; min-width:0;">
         <div class="form-grid">
           <div class="field">
             <label>Patente</label>
@@ -3677,7 +3745,7 @@ function renderFlotaConfigs() {
           </div>
           <div class="field">
             <label>Equipo</label>
-            <select onchange="state.catalog.flota_empresas[${idx}].tipo_equipo = this.value">
+            <select onchange="state.catalog.flota_empresas[${idx}].tipo_equipo = this.value; renderFlotaConfigs();">
               <option value="CAMION" ${(f.tipo_equipo || 'CAMION') !== 'SEMIRREMOLQUE' ? 'selected' : ''}>🚛 CAMION</option>
               <option value="SEMIRREMOLQUE" ${f.tipo_equipo === 'SEMIRREMOLQUE' ? 'selected' : ''}>🚚 SEMIRREMOLQUE</option>
             </select>
@@ -3712,6 +3780,7 @@ function renderFlotaConfigs() {
             </select>
           </div>
         </div>
+        </fieldset>
       </div>
     `
     )
@@ -3722,13 +3791,14 @@ function addFlotaRow() {
   if (!Array.isArray(state.catalog.flota_empresas)) {
     state.catalog.flota_empresas = [];
   }
-  state.catalog.flota_empresas.push({
+  const defaultTipoEquipo = state.flotaTypeFilter === 'SEMIRREMOLQUE' ? 'SEMIRREMOLQUE' : 'CAMION';
+  state.catalog.flota_empresas.unshift({
     patente: '',
     rut: '',
     empresa: '',
     tipo: 'PROPIO',
     activo: 'SI',
-    tipo_equipo: 'CAMION',
+    tipo_equipo: defaultTipoEquipo,
     dueno: ''
   });
   renderFlotaConfigs();
@@ -3847,6 +3917,7 @@ function renderChoferesConfig() {
 
   const visible = indexed.slice(0, state.choferesLimit);
 
+  const ro = !(isAdmin() || hasPerm('ajustes_editar'));
   container.innerHTML = visible
     .map(({ c, idx }) => {
       const isOpen = state.choferesExpanded.has(idx);
@@ -3890,6 +3961,7 @@ function renderChoferesConfig() {
             </div>
           </div>
           <div class="fuel-hist-details" style="padding-top:10px;">
+            <fieldset ${ro ? 'disabled' : ''} style="border:0; padding:0; margin:0; min-width:0;">
             <div class="form-grid">
               <div class="field">
                 <label>Alias en Planilla *</label>
@@ -3948,9 +4020,11 @@ function renderChoferesConfig() {
                   onchange="updateChoferField(${idx}, 'notas', this.value)" />
               </div>
             </div>
+            </fieldset>
+            ${ro ? '' : `
             <div style="display:flex; justify-content:flex-end; margin-top:10px;">
               <button type="button" class="btn btn-sm btn-danger" onclick="removeChoferRow(${idx})">🗑️ Quitar chofer</button>
-            </div>
+            </div>`}
           </div>
         </div>
       `;
@@ -5307,8 +5381,8 @@ function renderFuelCargasHistory() {
 /* ========================= GESTIÓN DE USUARIOS Y PERMISOS (ADMIN) ========================= */
 function _summarizeUserPerms(p) {
   const perms = p || {};
-  const writeKeys = ['viajes_capturar', 'viajes_editar', 'comb_comprar', 'comb_cargar', 'comb_editar', 'mant_registrar', 'mant_comprar', 'mant_editar', 'insumos_comprar', 'insumos_editar'];
-  const readKeys = ['viajes_ver', 'comb_ver', 'mant_ver', 'insumos_ver'];
+  const writeKeys = ['viajes_capturar', 'viajes_editar', 'comb_comprar', 'comb_cargar', 'comb_editar', 'mant_registrar', 'mant_comprar', 'mant_editar', 'insumos_comprar', 'insumos_editar', 'ajustes_editar'];
+  const readKeys = ['viajes_ver', 'comb_ver', 'mant_ver', 'insumos_ver', 'ajustes_ver'];
   const writes = writeKeys.filter((k) => perms[k]).length;
   const reads = readKeys.filter((k) => perms[k]).length;
   if (writes === 0 && reads === 0) return 'Sin permisos';
@@ -5359,7 +5433,9 @@ function addUserPermissionRow() {
       mant_editar: false,
       insumos_ver: true,
       insumos_comprar: false,
-      insumos_editar: false
+      insumos_editar: false,
+      ajustes_ver: false,
+      ajustes_editar: false
     },
     nota: ''
   });
@@ -5403,7 +5479,16 @@ function applyUserPreset(idx, preset) {
       comb_ver: true,
       comb_comprar: false,
       comb_cargar: false,
-      comb_editar: false
+      comb_editar: false,
+      mant_ver: true,
+      mant_registrar: false,
+      mant_comprar: false,
+      mant_editar: false,
+      insumos_ver: true,
+      insumos_comprar: false,
+      insumos_editar: false,
+      ajustes_ver: true,
+      ajustes_editar: false
     };
   } else if (preset === 'fuel_photos') {
     list[idx].permisos = {
@@ -5412,8 +5497,17 @@ function applyUserPreset(idx, preset) {
       viajes_editar: false,
       comb_ver: true,
       comb_comprar: true,
-      comb_cargar: false,
-      comb_editar: false
+      comb_cargar: true,
+      comb_editar: false,
+      mant_ver: false,
+      mant_registrar: false,
+      mant_comprar: false,
+      mant_editar: false,
+      insumos_ver: false,
+      insumos_comprar: false,
+      insumos_editar: false,
+      ajustes_ver: false,
+      ajustes_editar: false
     };
   } else if (preset === 'operator') {
     list[idx].permisos = {
@@ -5423,7 +5517,54 @@ function applyUserPreset(idx, preset) {
       comb_ver: true,
       comb_comprar: true,
       comb_cargar: true,
-      comb_editar: false
+      comb_editar: false,
+      mant_ver: true,
+      mant_registrar: true,
+      mant_comprar: false,
+      mant_editar: false,
+      insumos_ver: true,
+      insumos_comprar: true,
+      insumos_editar: false,
+      ajustes_ver: true,
+      ajustes_editar: false
+    };
+  } else if (preset === 'all') {
+    list[idx].permisos = {
+      viajes_ver: true,
+      viajes_capturar: true,
+      viajes_editar: true,
+      comb_ver: true,
+      comb_comprar: true,
+      comb_cargar: true,
+      comb_editar: true,
+      mant_ver: true,
+      mant_registrar: true,
+      mant_comprar: true,
+      mant_editar: true,
+      insumos_ver: true,
+      insumos_comprar: true,
+      insumos_editar: true,
+      ajustes_ver: true,
+      ajustes_editar: true
+    };
+  } else if (preset === 'clear') {
+    list[idx].permisos = {
+      viajes_ver: false,
+      viajes_capturar: false,
+      viajes_editar: false,
+      comb_ver: false,
+      comb_comprar: false,
+      comb_cargar: false,
+      comb_editar: false,
+      mant_ver: false,
+      mant_registrar: false,
+      mant_comprar: false,
+      mant_editar: false,
+      insumos_ver: false,
+      insumos_comprar: false,
+      insumos_editar: false,
+      ajustes_ver: false,
+      ajustes_editar: false
     };
   }
   renderUsersConfig();
@@ -5518,14 +5659,16 @@ function renderUsersConfig() {
             <div class="perm-group-title">Presets rápidos</div>
             <div class="perm-presets">
               <button type="button" class="btn btn-sm btn-outline" onclick="applyUserPreset(${idx}, 'readonly')">👁️ Solo lectura</button>
-              <button type="button" class="btn btn-sm btn-outline" onclick="applyUserPreset(${idx}, 'fuel_photos')">⛽ + Fotos Combustible</button>
+              <button type="button" class="btn btn-sm btn-outline" onclick="applyUserPreset(${idx}, 'fuel_photos')">⛽ + Combustible</button>
               <button type="button" class="btn btn-sm btn-outline" onclick="applyUserPreset(${idx}, 'operator')">📝 Operador</button>
+              <button type="button" class="btn btn-sm btn-outline" onclick="applyUserPreset(${idx}, 'all')">✅ Todos</button>
+              <button type="button" class="btn btn-sm btn-outline" onclick="applyUserPreset(${idx}, 'clear')">🧹 Limpiar</button>
             </div>
 
-            <div class="perm-group-title">Viajes (Facturar SII y Reparos son solo Admin)</div>
+            <div class="perm-group-title">Viajes (Facturar SII, Pagos e Historial son solo Admin)</div>
             <div class="perm-toggle-grid">
               <label class="perm-toggle-row">
-                <span>👁️ Ver viajes pendientes e historial de facturas</span>
+                <span>👁️ Ver viajes pendientes y buscar guías</span>
                 <input type="checkbox" ${p.viajes_ver ? 'checked' : ''} onchange="updateUserPerm(${idx}, 'viajes_ver', this.checked)" />
               </label>
               <label class="perm-toggle-row">
@@ -5587,6 +5730,18 @@ function renderUsersConfig() {
               <label class="perm-toggle-row">
                 <span>✏️ Editar compras, ajustar stock y alertas mínimas</span>
                 <input type="checkbox" ${p.insumos_editar ? 'checked' : ''} onchange="updateUserPerm(${idx}, 'insumos_editar', this.checked)" />
+              </label>
+            </div>
+
+            <div class="perm-group-title">Ajustes (Clientes, Flota/RUTs y Choferes · Usuarios es solo Admin)</div>
+            <div class="perm-toggle-grid">
+              <label class="perm-toggle-row">
+                <span>👁️ Ver Clientes, Flota/RUTs y Choferes</span>
+                <input type="checkbox" ${p.ajustes_ver ? 'checked' : ''} onchange="updateUserPerm(${idx}, 'ajustes_ver', this.checked)" />
+              </label>
+              <label class="perm-toggle-row">
+                <span>✏️ Editar y guardar Clientes, Flota/RUTs y Choferes</span>
+                <input type="checkbox" ${p.ajustes_editar ? 'checked' : ''} onchange="updateUserPerm(${idx}, 'ajustes_editar', this.checked)" />
               </label>
             </div>
 
