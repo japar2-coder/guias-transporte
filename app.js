@@ -10125,13 +10125,17 @@ function _rfNormalizePlate(p) {
 function _rfGetFleetCatalogMaps() {
   const ownMap = new Map();
   const allMap = new Map();
+  const semiSet = new Set();
   const list = state.catalog.flota_empresas || [];
 
   list.forEach((f) => {
     const pat = _rfNormalizePlate(f.patente);
     if (!pat) return;
     const tipoEq = String(f.tipo_equipo || 'CAMION').trim().toUpperCase();
-    if (tipoEq === 'SEMIRREMOLQUE') return;
+    if (tipoEq === 'SEMIRREMOLQUE' || tipoEq === 'RAMPLA' || tipoEq === 'CHASIS') {
+      semiSet.add(pat);
+      return;
+    }
     const isOwn = String(f.tipo || '').trim().toUpperCase() === 'PROPIO';
     const isActive = String(f.activo || 'SI').trim().toUpperCase() !== 'NO';
     const meta = {
@@ -10147,12 +10151,13 @@ function _rfGetFleetCatalogMaps() {
     }
   });
 
+  // Fallback solo si no hay camiones propios cargados en flota_empresas (nunca agregar semirremolques)
   const fallbackOwn = (state.catalog.flota_propia && state.catalog.flota_propia.length)
     ? state.catalog.flota_propia
     : ['DKXP21', 'DKXP22', 'BBPS68', 'YW8114'];
   fallbackOwn.forEach((raw) => {
     const pat = _rfNormalizePlate(raw);
-    if (!pat) return;
+    if (!pat || semiSet.has(pat)) return;
     if (!ownMap.has(pat)) {
       const existing = allMap.get(pat);
       const meta = existing
@@ -10163,7 +10168,7 @@ function _rfGetFleetCatalogMaps() {
     }
   });
 
-  return { ownMap, allMap };
+  return { ownMap, allMap, semiSet };
 }
 
 function initResumenFlotaDates() {
@@ -10305,7 +10310,7 @@ async function loadResumenFlota(showSuccessToast = false) {
 
 function _computeResumenFlotaData() {
   const all = state.search.trips || [];
-  const { ownMap, allMap } = _rfGetFleetCatalogMaps();
+  const { ownMap, allMap, semiSet } = _rfGetFleetCatalogMaps();
   const rf = state.resumenFlota;
 
   const fIni = (rf.fechaInicio || '').trim();
@@ -10403,6 +10408,7 @@ function _computeResumenFlotaData() {
 
   trips.forEach((t) => {
     const pat = _rfNormalizePlate(t.camion);
+    if (pat && semiSet.has(pat)) return;
     const key = pat || 'SIN_PATENTE';
     const meta = pat ? allMap.get(pat) : null;
     const isOwn = Boolean(pat && ownMap.has(pat));
@@ -10438,6 +10444,7 @@ function _computeResumenFlotaData() {
     trips,
     ownMap,
     allMap,
+    semiSet,
     kpis: { cantViajes, neto, iva, totalIva, promViaje, propCount, tercCount },
     truckStats,
     driversList
@@ -10537,34 +10544,34 @@ function renderResumenFlota() {
   if (!kpiEl || !listEl) return;
 
   const data = _computeResumenFlotaData();
-  const { all, trips, ownMap, allMap, kpis, truckStats, driversList } = data;
+  const { all, trips, ownMap, allMap, semiSet, kpis, truckStats, driversList } = data;
   const rf = state.resumenFlota;
 
-  // Poblar dropdown de patentes (flota propia primero, luego terceros presentes en Registro Viajes)
+  // Poblar dropdown de camiones (solo camiones, excluyendo semirremolques)
   if (selEl) {
     const otherPlates = new Set();
     let hasSinPatente = false;
     all.forEach((t) => {
       const p = _rfNormalizePlate(t.camion);
       if (!p) hasSinPatente = true;
-      else if (!ownMap.has(p)) otherPlates.add(p);
+      else if (!ownMap.has(p) && !semiSet.has(p)) otherPlates.add(p);
     });
     const ownArr = Array.from(ownMap.values()).sort((a, b) => a.patente.localeCompare(b.patente));
     const otherArr = Array.from(otherPlates).sort();
     const curVal = rf.patente || 'ALL';
 
     let opts = `
-      <option value="ALL" ${curVal === 'ALL' ? 'selected' : ''}>🚛 Todos los camiones (Comparativa)</option>
-      <option value="PROPIA" ${curVal === 'PROPIA' ? 'selected' : ''}>⭐ Solo Flota Propia (${ownArr.length})</option>
-      <option value="TERCEROS" ${curVal === 'TERCEROS' ? 'selected' : ''}>🤝 Solo Terceros / Otros</option>
+      <option value="ALL" ${curVal === 'ALL' ? 'selected' : ''}>Todos los camiones (Comparativa)</option>
+      <option value="PROPIA" ${curVal === 'PROPIA' ? 'selected' : ''}>Flota Propia (${ownArr.length} camiones)</option>
+      <option value="TERCEROS" ${curVal === 'TERCEROS' ? 'selected' : ''}>Solo Terceros</option>
     `;
     if (ownArr.length) {
-      opts += `<optgroup label="Flota Propia">` +
+      opts += `<optgroup label="Flota Propia (Camiones)">` +
         ownArr.map((m) => `<option value="${escapeHtml(m.patente)}" ${curVal === m.patente ? 'selected' : ''}>${escapeHtml(m.patente)}${m.dueno ? ` (${escapeHtml(m.dueno)})` : ''}</option>`).join('') +
         `</optgroup>`;
     }
     if (otherArr.length || hasSinPatente) {
-      opts += `<optgroup label="Terceros / Otras patentes">` +
+      opts += `<optgroup label="Terceros / Otros">` +
         otherArr.map((p) => {
           const meta = allMap.get(p);
           return `<option value="${escapeHtml(p)}" ${curVal === p ? 'selected' : ''}>${escapeHtml(p)}${meta && meta.dueno ? ` (${escapeHtml(meta.dueno)})` : ''}</option>`;
@@ -10575,35 +10582,34 @@ function renderResumenFlota() {
     selEl.innerHTML = opts;
   }
 
-  // 1. Render KPIs superiores
-  const subTrips = rf.patente === 'ALL'
-    ? `${kpis.propCount} prop. · ${kpis.tercCount} terc.`
-    : (kpis.cantViajes ? `Prom. ${formatCLP(kpis.promViaje)}/viaje` : 'Sin viajes en rango');
+  // 1. Render Strip limpio: Bloque Viajes + Bloque Valores unificado
+  const subTrips = rf.patente === 'ALL' && kpis.cantViajes > 0
+    ? `<div class="rf-sum-sub">${kpis.propCount} prop. · ${kpis.tercCount} terc.</div>`
+    : '';
 
   kpiEl.innerHTML = `
-    <div class="rf-kpi-card primary">
-      <div class="rf-kpi-lbl">🚚 Cant. Viajes</div>
-      <div class="rf-kpi-val">${kpis.cantViajes}</div>
-      <div class="rf-kpi-sub">${escapeHtml(subTrips)}</div>
+    <div class="rf-sum-trips">
+      <div class="rf-sum-lbl">Viajes</div>
+      <div class="rf-sum-trips-num">${kpis.cantViajes}</div>
+      ${subTrips}
     </div>
-    <div class="rf-kpi-card">
-      <div class="rf-kpi-lbl">💵 Total Viajes (Neto)</div>
-      <div class="rf-kpi-val">${formatCLP(kpis.neto)}</div>
-      <div class="rf-kpi-sub">${kpis.cantViajes ? `Prom. ${formatCLP(kpis.promViaje)}` : '—'}</div>
-    </div>
-    <div class="rf-kpi-card">
-      <div class="rf-kpi-lbl">🧾 IVA (19%)</div>
-      <div class="rf-kpi-val">${formatCLP(kpis.iva)}</div>
-      <div class="rf-kpi-sub">19% sobre Neto</div>
-    </div>
-    <div class="rf-kpi-card accent">
-      <div class="rf-kpi-lbl">💰 Total con IVA</div>
-      <div class="rf-kpi-val">${formatCLP(kpis.totalIva)}</div>
-      <div class="rf-kpi-sub">Neto + IVA</div>
+    <div class="rf-sum-money">
+      <div class="rf-money-cell">
+        <div class="rf-sum-lbl">Neto</div>
+        <div class="rf-sum-val">${formatCLP(kpis.neto)}</div>
+      </div>
+      <div class="rf-money-cell">
+        <div class="rf-sum-lbl">IVA 19%</div>
+        <div class="rf-sum-val">${formatCLP(kpis.iva)}</div>
+      </div>
+      <div class="rf-money-cell total">
+        <div class="rf-sum-lbl">Total c/IVA</div>
+        <div class="rf-sum-val">${formatCLP(kpis.totalIva)}</div>
+      </div>
     </div>
   `;
 
-  // 2. Render Comparativa de Camiones o Resumen del Camión seleccionado
+  // 2. Render Comparativa limpia de camiones o Resumen del camión seleccionado
   if (compEl) {
     const isMultiMode = rf.patente === 'ALL' || rf.patente === 'PROPIA' || rf.patente === 'TERCEROS';
     if (isMultiMode) {
@@ -10619,35 +10625,36 @@ function renderResumenFlota() {
         compEl.innerHTML = `
           <div class="rf-comp-box">
             <div class="rf-comp-header">
-              <b style="font-size:13px;">⚖️ Comparativa por Camión (${truckStats.length})</b>
-              ${ownAvg !== null ? `<span class="small muted">Prom. flota propia: <b>${ownAvg}</b> viajes</span>` : ''}
+              <b style="font-size:13px;">Comparativa por camión (${truckStats.length})</b>
+              ${ownAvg !== null ? `<span class="small muted">Prom. propia: <b>${ownAvg}</b> viajes</span>` : ''}
             </div>
             <div class="rf-comp-list">
               ${truckStats.map((tr) => {
                 const pct = Math.round((tr.viajes / maxTrips) * 100);
-                const trIva = Math.round(tr.neto * 0.19);
-                const trTotal = tr.neto + trIva;
                 const drSummary = Array.from(tr.drivers.entries())
                   .sort((a, b) => b[1] - a[1])
                   .slice(0, 3)
                   .map(([ch, n]) => `${ch} (${n})`)
-                  .join(', ');
+                  .join(' · ');
                 return `
-                  <div class="rf-truck-row ${tr.viajes === 0 ? 'zero-trips' : ''}" onclick="selectResumenTruck('${escapeHtml(tr.key)}')" title="Toca para filtrar solo este camión">
+                  <div class="rf-truck-row ${tr.viajes === 0 ? 'zero-trips' : ''}" onclick="selectResumenTruck('${escapeHtml(tr.key)}')" title="Ver detalle de este camión">
                     <div class="rf-truck-top">
                       <div class="rf-truck-name">
                         <b>${escapeHtml(tr.label)}</b>
-                        ${tr.dueno ? `<span class="small muted">(${escapeHtml(tr.dueno)})</span>` : ''}
-                        <span class="badge ${tr.isOwn ? 'badge-ok' : 'badge-warn'}">${tr.isOwn ? 'Propio' : 'Tercero'}</span>
+                        ${tr.dueno ? `<span class="small muted">${escapeHtml(tr.dueno)}</span>` : ''}
+                        ${!tr.isOwn ? `<span class="badge badge-warn">Tercero</span>` : ''}
                       </div>
-                      <div class="rf-truck-count">${tr.viajes} viaje${tr.viajes === 1 ? '' : 's'} ▸</div>
+                      <div class="rf-truck-right">
+                        <span class="rf-truck-count">${tr.viajes} viaje${tr.viajes === 1 ? '' : 's'}</span>
+                        <span class="rf-truck-neto">${formatCLP(tr.neto)}</span>
+                        <span class="muted">›</span>
+                      </div>
                     </div>
                     <div class="rf-truck-bar-track">
-                      <div class="rf-truck-bar-fill ${tr.isOwn ? '' : 'tercero'}" style="width:${tr.viajes ? Math.max(pct, 6) : 0}%;"></div>
+                      <div class="rf-truck-bar-fill ${tr.isOwn ? '' : 'tercero'}" style="width:${tr.viajes ? Math.max(pct, 4) : 0}%;"></div>
                     </div>
-                    <div class="rf-truck-meta">
-                      <span>Neto: <b>${formatCLP(tr.neto)}</b> · c/IVA: <b>${formatCLP(trTotal)}</b></span>
-                      <span>${drSummary ? `👷 ${escapeHtml(drSummary)}` : (tr.viajes === 0 ? '⚠️ Sin viajes en este período' : '')}</span>
+                    <div class="rf-truck-sub">
+                      ${drSummary ? escapeHtml(drSummary) : 'Sin viajes en este período'}
                     </div>
                   </div>
                 `;
@@ -10659,20 +10666,19 @@ function renderResumenFlota() {
     } else {
       const meta = allMap.get(rf.patente);
       const label = rf.patente === 'SIN_PATENTE' ? 'Sin patente' : rf.patente;
+      const drInline = driversList
+        .map((d) => `<b>${escapeHtml(d.chofer)}</b> (${d.viajes})`)
+        .join(' · ');
       compEl.innerHTML = `
-        <div class="rf-comp-box">
-          <div class="rf-comp-header" style="margin-bottom:${driversList.length ? '6px' : '0'};">
+        <div class="rf-comp-box" style="padding:10px 12px;">
+          <div class="rf-comp-header" style="margin-bottom:${drInline ? '4px' : '0'};">
             <div>
-              <b style="font-size:13.5px;">🚛 ${escapeHtml(label)}</b>
-              ${meta && meta.dueno ? `<span class="small muted"> · Dueño: ${escapeHtml(meta.dueno)}</span>` : ''}
+              <b style="font-size:14px;">${escapeHtml(label)}</b>
+              ${meta && meta.dueno ? `<span class="small muted"> · ${escapeHtml(meta.dueno)}</span>` : ''}
             </div>
-            <button type="button" class="btn btn-sm btn-outline" onclick="selectResumenTruck('ALL')">← Ver comparativa</button>
+            <button type="button" class="btn btn-sm btn-outline" onclick="selectResumenTruck('ALL')">← Todos los camiones</button>
           </div>
-          ${driversList.length ? `
-            <div class="rf-drivers-chips">
-              ${driversList.map((d) => `<span class="rf-driver-pill">👷 <b>${escapeHtml(d.chofer)}</b>: ${d.viajes} viaje${d.viajes === 1 ? '' : 's'} (${formatCLP(d.neto)})</span>`).join('')}
-            </div>
-          ` : ''}
+          ${drInline ? `<div class="rf-drivers-inline">Choferes: ${drInline}</div>` : ''}
         </div>
       `;
     }
@@ -10680,18 +10686,18 @@ function renderResumenFlota() {
 
   // 3. Cabecera de listado + viajes con paginación de 10 en 10
   const rangoTxt = (rf.fechaInicio || rf.fechaFin)
-    ? `${rf.fechaInicio ? _formatDateCl(rf.fechaInicio) : 'Inicio'} → ${rf.fechaFin ? _formatDateCl(rf.fechaFin) : 'Hoy'}`
+    ? `${rf.fechaInicio ? _formatDateCl(rf.fechaInicio) : 'Inicio'} — ${rf.fechaFin ? _formatDateCl(rf.fechaFin) : 'Hoy'}`
     : 'Todo el historial';
 
   if (headEl) {
     headEl.innerHTML = `
-      <span><b>Listado de Viajes</b> (${trips.length})</span>
-      <span>📅 ${escapeHtml(rangoTxt)}</span>
+      <span><b>Listado de viajes</b> (${trips.length})</span>
+      <span>${escapeHtml(rangoTxt)}</span>
     `;
   }
 
   if (!trips.length) {
-    listEl.innerHTML = `<p class="muted">No hay viajes registrados para los filtros seleccionados (${escapeHtml(rangoTxt)}).</p>`;
+    listEl.innerHTML = `<p class="muted">No hay viajes registrados para los filtros seleccionados.</p>`;
     return;
   }
 

@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=57" />
+  <link rel="stylesheet" href="./styles.css?v=58" />
 </head>
 <body>
   <header class="app-header">
@@ -385,21 +385,18 @@
             <button type="button" class="btn btn-sm btn-outline" onclick="loadResumenFlota(true)">🔄 Actualizar</button>
           </div>
         </div>
-        <p class="muted" style="margin:0 0 10px;">
-          Consulta viajes y facturación neta / IVA por rango de fechas y patente directo desde <code>Registro Viajes</code>, o compara toda la flota para repartir viajes parejo.
-        </p>
 
         <!-- Filtros rápidos de período -->
-        <div id="rfQuickDateChips" class="chip-row" style="margin-bottom:8px;">
+        <div id="rfQuickDateChips" class="chip-row" style="margin-bottom:10px;">
           <button type="button" class="chip active" data-preset="THIS_MONTH" onclick="setResumenDatePreset('THIS_MONTH')">Este mes</button>
-          <button type="button" class="chip" data-preset="PREV_MONTH" onclick="setResumenDatePreset('PREV_MONTH')">Mes anterior</button>
-          <button type="button" class="chip" data-preset="Q1" onclick="setResumenDatePreset('Q1')">1ª Quincena</button>
-          <button type="button" class="chip" data-preset="Q2" onclick="setResumenDatePreset('Q2')">2ª Quincena</button>
-          <button type="button" class="chip" data-preset="LAST_7" onclick="setResumenDatePreset('LAST_7')">Últ. 7 días</button>
+          <button type="button" class="chip" data-preset="PREV_MONTH" onclick="setResumenDatePreset('PREV_MONTH')">Mes ant.</button>
+          <button type="button" class="chip" data-preset="Q1" onclick="setResumenDatePreset('Q1')">1ª Quinc.</button>
+          <button type="button" class="chip" data-preset="Q2" onclick="setResumenDatePreset('Q2')">2ª Quinc.</button>
+          <button type="button" class="chip" data-preset="LAST_7" onclick="setResumenDatePreset('LAST_7')">7 días</button>
           <button type="button" class="chip" data-preset="ALL" onclick="setResumenDatePreset('ALL')">Todo</button>
         </div>
 
-        <!-- Rango de fechas -->
+        <!-- Rango de fechas + Selector de camión -->
         <div class="rf-date-grid" style="margin-bottom:8px;">
           <div class="rf-field">
             <label for="rfFechaInicio" class="small muted">Fecha Inicio</label>
@@ -411,39 +408,35 @@
           </div>
         </div>
 
-        <!-- Filtro de patente + buscador rápido -->
-        <div class="rf-filter-grid" style="margin-bottom:8px;">
-          <div class="rf-field">
-            <label for="rfPatenteFilter" class="small muted">Patente / Camión</label>
-            <select id="rfPatenteFilter" onchange="onResumenPatenteChange(this.value)">
-              <option value="ALL">🚛 Todos los camiones (Comparativa)</option>
-              <option value="PROPIA">⭐ Solo Flota Propia</option>
-              <option value="TERCEROS">🤝 Solo Terceros / Otros</option>
-            </select>
-          </div>
-          <div class="rf-field">
-            <label for="rfSearchInput" class="small muted">Buscar en resultados</label>
-            <input id="rfSearchInput" type="search" placeholder="Guía, cliente, chofer..." oninput="onResumenSearchInput(this.value)" />
-          </div>
+        <div class="rf-field" style="margin-bottom:14px;">
+          <label for="rfPatenteFilter" class="small muted">Camión</label>
+          <select id="rfPatenteFilter" onchange="onResumenPatenteChange(this.value)">
+            <option value="ALL">Todos los camiones (Comparativa)</option>
+            <option value="PROPIA">Solo Flota Propia</option>
+            <option value="TERCEROS">Solo Terceros</option>
+          </select>
         </div>
 
-        <!-- Chips de estado -->
-        <div id="rfStatusChips" class="chip-row" style="margin-bottom:10px;">
-          <button type="button" class="chip active" data-status="ALL" onclick="setResumenStatusFilter('ALL')">Todos</button>
-          <button type="button" class="chip" data-status="PENDIENTE" onclick="setResumenStatusFilter('PENDIENTE')">⏳ Pendientes</button>
-          <button type="button" class="chip" data-status="FACTURADA" onclick="setResumenStatusFilter('FACTURADA')">✅ Facturadas</button>
-        </div>
+        <!-- Resumen compacto: Viajes | Valores -->
+        <div id="rfKpiGrid" class="rf-summary-strip" style="margin-bottom:14px;"></div>
 
-        <!-- KPIs superiores -->
-        <div id="rfKpiGrid" class="rf-kpi-grid" style="margin-bottom:12px;"></div>
-
-        <!-- Resumen de choferes o comparativa de camiones -->
-        <div id="rfComparativaBox" style="margin-bottom:12px;"></div>
+        <!-- Comparativa de camiones o detalle de choferes -->
+        <div id="rfComparativaBox" style="margin-bottom:14px;"></div>
 
         <!-- Listado de viajes filtrados -->
-        <div id="rfListHeader" class="rf-list-header"></div>
-        <div id="rfTripsListContainer">
-          <p class="muted">Cargando registros de viajes...</p>
+        <div class="rf-list-section">
+          <div id="rfListHeader" class="rf-list-header"></div>
+          <div class="rf-list-controls">
+            <input id="rfSearchInput" type="search" placeholder="🔍 Filtrar guía, cliente o chofer..." oninput="onResumenSearchInput(this.value)" />
+            <div id="rfStatusChips" class="chip-row" style="margin:0;">
+              <button type="button" class="chip active" data-status="ALL" onclick="setResumenStatusFilter('ALL')">Todos</button>
+              <button type="button" class="chip" data-status="PENDIENTE" onclick="setResumenStatusFilter('PENDIENTE')">Pendientes</button>
+              <button type="button" class="chip" data-status="FACTURADA" onclick="setResumenStatusFilter('FACTURADA')">Facturadas</button>
+            </div>
+          </div>
+          <div id="rfTripsListContainer">
+            <p class="muted">Cargando registros de viajes...</p>
+          </div>
         </div>
       </div>
     </section>
@@ -2342,6 +2335,6 @@
   </div>
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=57"></script>
+  <script src="./app.js?v=58"></script>
 </body>
 </html>

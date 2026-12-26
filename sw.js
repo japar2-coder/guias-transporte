@@ -1,10 +1,10 @@
-const CACHE_NAME = 'guias-stp-v57';
+const CACHE_NAME = 'guias-stp-v58';
 const SHARE_CACHE_NAME = 'guias-stp-share-inbox';
 const ASSETS = [
   './',
   './index.html',
-  './styles.css?v=57',
-  './app.js?v=57',
+  './styles.css?v=58',
+  './app.js?v=58',
   './manifest.json',
   './icon.svg',
   './hero-trucks.jpg'

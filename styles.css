@@ -2004,8 +2004,7 @@ textarea {
 }
 
 /* ==================== RESUMEN / FLOTA (MOD. 1) ==================== */
-.rf-date-grid,
-.rf-filter-grid {
+.rf-date-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
@@ -2025,59 +2024,86 @@ textarea {
   box-sizing: border-box;
 }
 
-.rf-kpi-grid {
+/* Strip limpio de KPIs: Bloque Viajes + Bloque Valores */
+.rf-summary-strip {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: minmax(96px, 0.34fr) minmax(0, 1fr);
+  gap: 10px;
 }
 
-.rf-kpi-card {
+.rf-sum-trips {
   background: #0b1220;
   border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 10px 11px;
+  border-radius: 12px;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
   min-width: 0;
 }
 
-.rf-kpi-card.accent {
-  border-color: rgba(34, 197, 94, 0.45);
-  background: rgba(34, 197, 94, 0.08);
+.rf-sum-trips-num {
+  font-size: 26px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--text);
+  margin-top: 2px;
 }
 
-.rf-kpi-card.primary {
-  border-color: rgba(59, 130, 246, 0.45);
-  background: rgba(59, 130, 246, 0.08);
+.rf-sum-money {
+  background: #0b1220;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  align-items: center;
+  min-width: 0;
 }
 
-.rf-kpi-lbl {
+.rf-money-cell {
+  min-width: 0;
+}
+
+.rf-money-cell.total {
+  border-left: 1px solid var(--border);
+  padding-left: 12px;
+}
+
+.rf-sum-lbl {
   font-size: 11px;
   color: var(--muted);
   font-weight: 600;
+  letter-spacing: 0.2px;
 }
 
-.rf-kpi-val {
-  font-size: 16px;
-  font-weight: 800;
-  margin-top: 2px;
+.rf-sum-val {
+  font-size: 15px;
+  font-weight: 700;
   color: var(--text);
+  margin-top: 3px;
   overflow-wrap: anywhere;
 }
 
-.rf-kpi-card.accent .rf-kpi-val {
+.rf-money-cell.total .rf-sum-val {
   color: #4ade80;
+  font-size: 16px;
+  font-weight: 800;
 }
 
-.rf-kpi-sub {
+.rf-sum-sub {
   font-size: 11px;
   color: var(--muted);
-  margin-top: 2px;
+  margin-top: 4px;
 }
 
+/* Comparativa limpia en lista plana */
 .rf-comp-box {
   background: #0b1220;
   border: 1px solid var(--border);
   border-radius: 12px;
-  padding: 10px;
+  padding: 12px;
 }
 
 .rf-comp-header {
@@ -2086,40 +2112,41 @@ textarea {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .rf-comp-list {
   display: flex;
   flex-direction: column;
-  gap: 7px;
 }
 
 .rf-truck-row {
-  background: rgba(15, 23, 42, 0.78);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 9px 10px;
+  padding: 9px 4px;
+  border-top: 1px solid rgba(148, 163, 184, 0.12);
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: background 0.15s ease;
   min-width: 0;
 }
 
-.rf-truck-row:hover {
-  border-color: var(--primary);
-  background: rgba(30, 41, 59, 0.85);
+.rf-truck-row:first-child {
+  border-top: none;
+  padding-top: 2px;
 }
 
-.rf-truck-row.zero-trips {
-  border-style: dashed;
-  border-color: rgba(234, 179, 8, 0.55);
+.rf-truck-row:last-child {
+  padding-bottom: 2px;
+}
+
+.rf-truck-row:hover {
+  background: rgba(30, 41, 59, 0.45);
+  border-radius: 8px;
 }
 
 .rf-truck-top {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
-  align-items: center;
+  align-items: baseline;
 }
 
 .rf-truck-name {
@@ -2128,58 +2155,66 @@ textarea {
   gap: 6px;
   flex-wrap: wrap;
   min-width: 0;
+  font-size: 13.5px;
+}
+
+.rf-truck-right {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+  font-size: 12.5px;
 }
 
 .rf-truck-count {
-  font-size: 13px;
-  font-weight: 800;
-  color: #93c5fd;
-  white-space: nowrap;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.rf-truck-neto {
+  color: var(--muted);
+  font-weight: 600;
 }
 
 .rf-truck-bar-track {
   width: 100%;
-  height: 6px;
-  background: rgba(148, 163, 184, 0.15);
+  height: 4px;
+  background: rgba(148, 163, 184, 0.14);
   border-radius: 999px;
   overflow: hidden;
-  margin: 6px 0 5px;
+  margin: 6px 0 4px;
 }
 
 .rf-truck-bar-fill {
   height: 100%;
   border-radius: 999px;
-  background: linear-gradient(90deg, #3b82f6, #22c55e);
+  background: #3b82f6;
 }
 
 .rf-truck-bar-fill.tercero {
-  background: linear-gradient(90deg, #f59e0b, #fbbf24);
+  background: #f59e0b;
 }
 
-.rf-truck-meta {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+.rf-truck-sub {
   font-size: 11.5px;
   color: var(--muted);
 }
 
-.rf-drivers-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.rf-truck-row.zero-trips .rf-truck-sub {
+  color: #fbbf24;
+}
+
+.rf-drivers-inline {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
   margin-top: 6px;
 }
 
-.rf-driver-pill {
-  background: rgba(30, 41, 59, 0.9);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  padding: 3px 9px;
-  font-size: 11px;
-  color: var(--text);
+/* Sección listado de viajes */
+.rf-list-section {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
 }
 
 .rf-list-header {
@@ -2189,12 +2224,51 @@ textarea {
   gap: 8px;
   flex-wrap: wrap;
   margin-bottom: 8px;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--muted);
 }
 
-@media (max-width: 420px) {
-  .rf-filter-grid {
+.rf-list-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+
+.rf-list-controls input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+@media (max-width: 560px) {
+  .rf-summary-strip {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rf-sum-trips {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 10px 14px;
+  }
+  .rf-sum-trips-num {
+    font-size: 22px;
+    margin-top: 0;
+  }
+  .rf-sum-money {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding: 10px 12px;
+  }
+  .rf-money-cell.total {
+    padding-left: 8px;
+  }
+  .rf-sum-val,
+  .rf-money-cell.total .rf-sum-val {
+    font-size: 13.5px;
+  }
+  .rf-list-controls {
     grid-template-columns: minmax(0, 1fr);
   }
 }
