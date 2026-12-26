@@ -343,8 +343,14 @@ function showToast(msg, type = 'info') {
   toastTimer = setTimeout(() => el.classList.remove('open'), 3800);
 }
 
+function openModal(id) {
+  const el = document.getElementById(id);
+  if (el) el.classList.add('open');
+}
+
 function closeModal(id) {
-  document.getElementById(id).classList.remove('open');
+  const el = document.getElementById(id);
+  if (el) el.classList.remove('open');
 }
 
 function openLightbox(src, title = 'Documento', opts = null) {
