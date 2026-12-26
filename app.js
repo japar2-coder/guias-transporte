@@ -10810,13 +10810,14 @@ function populateChoferesModSelects() {
     ? choferes.map((c) => c.alias).sort()
     : (state.catalog.choferes || []).slice().sort();
 
-  const chSel = document.getElementById('chPagoChofer');
-  if (chSel) {
+  ['chPagoChofer', 'chEditChofer'].forEach((id) => {
+    const chSel = document.getElementById(id);
+    if (!chSel) return;
     const prev = chSel.value;
     chSel.innerHTML = `<option value="">-- Seleccionar chofer --</option>` +
       aliases.map((a) => `<option value="${escapeHtml(a)}">${escapeHtml(a)}</option>`).join('');
     if (prev) chSel.value = prev;
-  }
+  });
 
   const camiones = (state.catalog.flota_empresas || []).filter(
     (f) => f.activo !== 'NO' && (!f.tipo_equipo || f.tipo_equipo === 'CAMION')
@@ -10829,7 +10830,7 @@ function populateChoferesModSelects() {
     })
   ].join('');
 
-  ['chPagoCamion', 'chCloseCamion'].forEach((id) => {
+  ['chPagoCamion', 'chCloseCamion', 'chEditCamion'].forEach((id) => {
     const el = document.getElementById(id);
     if (!el) return;
     const prev = el.value;
@@ -11146,37 +11147,29 @@ function shareChoferWhatsApp(alias) {
 
   const lines = [
     `*LIQUIDACIÓN QUINCENAL — ${it.chofer}*`,
-    `📅 ${dash.bounds?.label || dash.quincena} (${dash.mes})`,
+    `Período: ${dash.bounds?.label || dash.quincena} (${dash.mes})`,
     `────────────────────`,
-    `🚚 Viajes realizados: *${it.total_viajes}* × ${_chFmtMoney(it.tarifa_viaje)} = *${_chFmtMoney(it.total_viajes_monto)}*`
+    `• Viajes realizados: *${it.total_viajes}* × ${_chFmtMoney(it.tarifa_viaje)} = *${_chFmtMoney(it.total_viajes_monto)}*`
   ];
   if (it.total_extras > 0) {
-    lines.push(`⭐ Extras / Bonos: *+${_chFmtMoney(it.total_extras)}*`);
+    lines.push(`• Extras / Bonos: *+${_chFmtMoney(it.total_extras)}*`);
     it.movimientos.filter((m) => m.tipo === 'BONO_EXTRA').forEach((m) => {
-      lines.push(`   • ${_chFmtDate(m.fecha)} ${m.concepto}: +${_chFmtMoney(m.monto)}`);
+      lines.push(`   - ${_chFmtDate(m.fecha)} ${m.concepto}: +${_chFmtMoney(m.monto)}`);
     });
   }
   if (it.total_anticipos > 0) {
-    lines.push(`💸 Anticipos descontados: *-${_chFmtMoney(it.total_anticipos)}*`);
+    lines.push(`• Anticipos descontados: *-${_chFmtMoney(it.total_anticipos)}*`);
     it.movimientos.filter((m) => m.tipo === 'ANTICIPO').forEach((m) => {
-      lines.push(`   • ${_chFmtDate(m.fecha)} ${m.concepto}: -${_chFmtMoney(m.monto)}`);
+      lines.push(`   - ${_chFmtDate(m.fecha)} ${m.concepto}: -${_chFmtMoney(m.monto)}`);
     });
   }
   if (it.total_descuentos > 0) {
-    lines.push(`➖ Otros descuentos: *-${_chFmtMoney(it.total_descuentos)}*`);
+    lines.push(`• Otros descuentos: *-${_chFmtMoney(it.total_descuentos)}*`);
   }
   lines.push(`────────────────────`);
-  lines.push(`💰 *TOTAL A PAGAR: ${_chFmtMoney(it.saldo_neto)}*`);
+  lines.push(`*TOTAL A PAGAR: ${_chFmtMoney(it.saldo_neto)}*`);
   if (it.total_cierre_pagado > 0 && it.saldo_por_transferir !== it.saldo_neto) {
-    lines.push(`✅ Transferido cierre: ${_chFmtMoney(it.total_cierre_pagado)} | Saldo: ${_chFmtMoney(it.saldo_por_transferir)}`);
-  }
-
-  if (it.viajes.length) {
-    lines.push(``);
-    lines.push(`*Detalle de viajes:*`);
-    it.viajes.forEach((v, i) => {
-      lines.push(`${i + 1}. ${_chFmtDate(v.fecha)} · ${v.cliente || '-'}${v.guia ? ' · G:' + v.guia : ''}${v.contenedor ? ' · ' + v.contenedor : ''}`);
-    });
+    lines.push(`Transferido cierre: ${_chFmtMoney(it.total_cierre_pagado)} | Saldo: ${_chFmtMoney(it.saldo_por_transferir)}`);
   }
 
   const msg = lines.join('\n');
@@ -11696,6 +11689,7 @@ function renderChoferesHistorial() {
     return;
   }
 
+  const canEdit = hasPerm('choferes_pagar') || hasPerm('choferes_cerrar');
   const canDelete = hasPerm('choferes_cerrar');
   const visible = all.slice(0, state.choferesMod.histLimit);
   let html = '';
@@ -11736,6 +11730,7 @@ function renderChoferesHistorial() {
             </div>
             <div class="btn-row" style="margin-top:10px;">
               ${m.link_comprobante ? `<a class="btn btn-sm btn-outline" style="flex:1; text-align:center;" href="${escapeHtml(m.link_comprobante)}" target="_blank">🖼️ Ver Comprobante Drive</a>` : ''}
+              ${canEdit ? `<button type="button" class="btn btn-sm btn-outline" onclick="openChoferEditPagoModal('${safeId}')">✏️ Editar</button>` : ''}
               ${canDelete ? `<button type="button" class="btn btn-sm btn-danger" onclick="deleteChoferPagoItem('${safeId}')">🗑️ Eliminar</button>` : ''}
             </div>
           </div>
@@ -11748,6 +11743,105 @@ function renderChoferesHistorial() {
     html += `<button type="button" class="btn btn-outline btn-block" onclick="showMoreChoferesHistorial()">Mostrar más (${all.length - visible.length} restantes)</button>`;
   }
   container.innerHTML = html;
+}
+
+function openChoferEditPagoModal(id) {
+  const list = state.choferesMod.dashboard?.historial_mes || [];
+  const item = list.find((m) => m.id === id);
+  if (!item) {
+    showToast('No se encontró el movimiento para editar.', 'err');
+    return;
+  }
+  populateChoferesModSelects();
+  document.getElementById('chEditId').value = item.id;
+  document.getElementById('chEditTipo').value = item.tipo || 'ANTICIPO';
+  const chSel = document.getElementById('chEditChofer');
+  if (chSel) {
+    if (item.chofer && !Array.from(chSel.options).some((o) => o.value === item.chofer)) {
+      const opt = document.createElement('option');
+      opt.value = item.chofer;
+      opt.textContent = item.chofer;
+      chSel.appendChild(opt);
+    }
+    chSel.value = item.chofer || '';
+  }
+  document.getElementById('chEditFecha').value = item.fecha || todayIso();
+  document.getElementById('chEditQuincena').value = item.quincena || 'Q1';
+  document.getElementById('chEditMonto').value = item.monto || 0;
+  document.getElementById('chEditConcepto').value = item.concepto || '';
+  document.getElementById('chEditBanco').value = item.banco || '';
+  document.getElementById('chEditNumOp').value = item.numero_operacion || '';
+  const camSel = document.getElementById('chEditCamion');
+  if (camSel) {
+    camSel.value = item.camion_imputado || 'SOCIEDAD';
+    if (camSel.value !== (item.camion_imputado || 'SOCIEDAD')) camSel.value = 'SOCIEDAD';
+  }
+  document.getElementById('chEditDueno').value = item.dueno_imputado || 'Sociedad';
+  document.getElementById('chEditACuentaSocio').checked = Boolean(item.a_cuenta_socio);
+  document.getElementById('choferEditPagoModal').classList.add('open');
+}
+
+function onChoferEditFechaChange() {
+  const f = document.getElementById('chEditFecha')?.value || '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(f)) {
+    const day = parseInt(f.slice(8, 10), 10) || 1;
+    const qSel = document.getElementById('chEditQuincena');
+    if (qSel) qSel.value = day <= 15 ? 'Q1' : 'Q2';
+  }
+}
+
+function onChoferEditCamionChange() {
+  const pat = document.getElementById('chEditCamion')?.value || 'SOCIEDAD';
+  const info = _chResolveTruckOwner(pat);
+  const dEl = document.getElementById('chEditDueno');
+  if (dEl) dEl.value = info.dueno;
+  const sEl = document.getElementById('chEditACuentaSocio');
+  if (sEl) sEl.checked = info.defaultSocio;
+}
+
+async function submitChoferEditPago() {
+  const id = document.getElementById('chEditId')?.value || '';
+  const chofer = document.getElementById('chEditChofer')?.value || '';
+  const tipo = document.getElementById('chEditTipo')?.value || 'ANTICIPO';
+  const fecha = document.getElementById('chEditFecha')?.value || todayIso();
+  const quincena = document.getElementById('chEditQuincena')?.value || 'Q1';
+  const monto = Math.round(Number(document.getElementById('chEditMonto')?.value || 0));
+  const concepto = String(document.getElementById('chEditConcepto')?.value || '').trim();
+  const banco = String(document.getElementById('chEditBanco')?.value || '').trim();
+  const numero_operacion = String(document.getElementById('chEditNumOp')?.value || '').trim();
+  const camion_imputado = document.getElementById('chEditCamion')?.value || 'SOCIEDAD';
+  const dueno_imputado = document.getElementById('chEditDueno')?.value || 'Sociedad';
+  const a_cuenta_socio = Boolean(document.getElementById('chEditACuentaSocio')?.checked);
+
+  if (!chofer) { showToast('Selecciona un chofer.', 'err'); return; }
+  if (monto <= 0) { showToast('Ingresa un monto mayor a $0.', 'err'); return; }
+
+  showLoader('Guardando cambios...');
+  try {
+    await apiCall('update_chofer_pago', {
+      id,
+      chofer,
+      tipo,
+      fecha,
+      mes: fecha.slice(0, 7),
+      quincena,
+      monto,
+      concepto,
+      banco,
+      numero_operacion,
+      camion_imputado,
+      dueno_imputado,
+      a_cuenta_socio
+    });
+    closeModal('choferEditPagoModal');
+    state.flujo.dashboard = null;
+    showToast('Movimiento actualizado.', 'ok');
+    await loadChoferesDashboard(false);
+  } catch (err) {
+    showToast(err.message || 'No se pudo actualizar el movimiento.', 'err');
+  } finally {
+    hideLoader();
+  }
 }
 
 async function deleteChoferPagoItem(id) {

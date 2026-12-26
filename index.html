@@ -9,8 +9,8 @@
   <title>Guías Transporte — Pardo Ampuero</title>
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <link rel="apple-touch-icon" href="./icon.svg" />
-  <link rel="stylesheet" href="./styles.css?v=58" />
+  <link rel="apple-touch-icon" href="./icon-192.png" />
+  <link rel="stylesheet" href="./styles.css?v=59" />
 </head>
 <body>
   <header class="app-header">
@@ -2328,6 +2328,75 @@
     </div>
   </div>
 
+  <!-- Modal: Editar Movimiento de Chofer (Anticipo / Bono / Cierre) -->
+  <div id="choferEditPagoModal" class="modal-backdrop" onclick="closeModal('choferEditPagoModal')">
+    <div class="modal" style="max-width:500px;" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3>✏️ Editar Movimiento</h3>
+        <button class="close-x" onclick="closeModal('choferEditPagoModal')">&times;</button>
+      </div>
+      <input type="hidden" id="chEditId" value="" />
+      <div class="ch-form-grid">
+        <div class="field">
+          <label>Tipo de Movimiento</label>
+          <select id="chEditTipo">
+            <option value="ANTICIPO">💸 Anticipo</option>
+            <option value="CIERRE_QUINCENA">✅ Cierre Quincena</option>
+            <option value="BONO_EXTRA">⭐ Extra / Bono</option>
+            <option value="DESCUENTO">➖ Descuento</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Chofer</label>
+          <select id="chEditChofer"></select>
+        </div>
+        <div class="field">
+          <label>Fecha</label>
+          <input id="chEditFecha" type="date" onchange="onChoferEditFechaChange()" />
+        </div>
+        <div class="field">
+          <label>Quincena</label>
+          <select id="chEditQuincena">
+            <option value="Q1">1ª Quincena (1–15)</option>
+            <option value="Q2">2ª Quincena (16–fin)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Monto (CLP)</label>
+          <input id="chEditMonto" type="number" inputmode="numeric" min="0" step="1000" />
+        </div>
+        <div class="field">
+          <label>Concepto / Detalle</label>
+          <input id="chEditConcepto" type="text" />
+        </div>
+        <div class="field">
+          <label>Banco</label>
+          <input id="chEditBanco" type="text" />
+        </div>
+        <div class="field">
+          <label>N° Operación</label>
+          <input id="chEditNumOp" type="text" />
+        </div>
+        <div class="field">
+          <label>Camión Imputado</label>
+          <select id="chEditCamion" onchange="onChoferEditCamionChange()"></select>
+        </div>
+        <div class="field">
+          <label>Dueño / Socio</label>
+          <input id="chEditDueno" type="text" readonly />
+        </div>
+      </div>
+      <label class="checkbox-row" style="margin-top:8px;">
+        <input type="checkbox" id="chEditACuentaSocio" />
+        <span>Imputar <b>a cuenta de socio</b> (Mod. 7 Liquidaciones)</span>
+      </label>
+      <div class="btn-row" style="margin-top:14px;">
+        <button type="button" class="btn btn-success" style="flex:1;" onclick="submitChoferEditPago()">💾 Guardar Cambios</button>
+        <button type="button" class="btn btn-outline" onclick="closeModal('choferEditPagoModal')">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Loader & Toast -->
   <div id="loaderOverlay" class="loader-overlay">
     <div class="spinner"></div>
@@ -2335,6 +2404,6 @@
   </div>
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=58"></script>
+  <script src="./app.js?v=59"></script>
 </body>
 </html>
