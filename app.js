@@ -141,6 +141,7 @@ const state = {
     selectedTercero: '',
     terceroData: null,
     terceroMonthFilter: 'ALL',
+    terceroPendingLimit: 10,
     terceroSelectedRows: new Set(),
     terceroHistFilter: 'ALL',
     terceroHistExpanded: new Set(),
@@ -12388,26 +12389,6 @@ function openLiqItemModal(sectionKey, idx) {
   document.getElementById('liqItemSection').value = sectionKey;
   document.getElementById('liqItemIndex').value = String(idx);
   document.getElementById('liqItemModalTitle').textContent = (idx >= 0 ? '✏️ Editar ' : '➕ ') + (titles[sectionKey] || 'Ítem');
-  const quickRow = document.getElementById('liqItemQuickRow');
-  if (quickRow) {
-    if (sectionKey === 'abonos' && idx < 0) {
-      quickRow.style.display = 'flex';
-      quickRow.innerHTML = `
-        <button type="button" class="chip" onclick="prefillLiqAbonoPreset('ABONO')">💸 Abono socio</button>
-        <button type="button" class="chip" onclick="prefillLiqAbonoPreset('CHOFER')">👷 Pago chofer</button>
-        <button type="button" class="chip" onclick="prefillLiqAbonoPreset('OTRO')">📝 Otro gasto</button>
-      `;
-    } else if (sectionKey === 'ingresos_extras' && idx < 0) {
-      quickRow.style.display = 'flex';
-      quickRow.innerHTML = `
-        <button type="button" class="chip" onclick="prefillLiqIngresoPreset('REEMBOLSO')">🔧 Reembolso repuesto</button>
-        <button type="button" class="chip" onclick="prefillLiqIngresoPreset('PRESTAMO')">💵 Préstamo / Devolución</button>
-        <button type="button" class="chip" onclick="prefillLiqIngresoPreset('EXTRA')">🚛 Otro ingreso</button>
-      `;
-    } else {
-      quickRow.style.display = 'none';
-    }
-  }
 
   const existing = idx >= 0 && sh[sectionKey] ? sh[sectionKey][idx] : null;
   document.getElementById('liqItemConcepto').value = existing ? (existing.concepto || '') : '';
@@ -12420,35 +12401,6 @@ function openLiqItemModal(sectionKey, idx) {
     const el = document.getElementById('liqItemConcepto');
     if (el) el.focus();
   }, 60);
-}
-
-function prefillLiqIngresoPreset(kind) {
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const shortDt = _liqFmtShortDayMonth(todayIso);
-  document.getElementById('liqItemFecha').value = todayIso;
-  if (kind === 'REEMBOLSO') {
-    document.getElementById('liqItemConcepto').value = `Reembolso repuesto ${shortDt}`;
-  } else if (kind === 'PRESTAMO') {
-    document.getElementById('liqItemConcepto').value = `Devolución préstamo ${shortDt}`;
-  } else {
-    document.getElementById('liqItemConcepto').value = '';
-  }
-  document.getElementById('liqItemMonto').focus();
-}
-
-function prefillLiqAbonoPreset(kind) {
-  const socioName = state.liq.selectedSocio || 'Socio';
-  const todayIso = new Date().toISOString().slice(0, 10);
-  const shortDt = _liqFmtShortDayMonth(todayIso);
-  document.getElementById('liqItemFecha').value = todayIso;
-  if (kind === 'ABONO') {
-    document.getElementById('liqItemConcepto').value = `Abono ${socioName} ${shortDt}`;
-  } else if (kind === 'CHOFER') {
-    document.getElementById('liqItemConcepto').value = `Pago Chofer ${shortDt}`;
-  } else {
-    document.getElementById('liqItemConcepto').value = '';
-  }
-  document.getElementById('liqItemMonto').focus();
 }
 
 function submitLiqItemModal() {
@@ -12699,14 +12651,14 @@ function renderLiqTercerosPills() {
   }
   pillsEl.innerHTML = list.map((t) => {
     const active = state.liq.selectedTercero === t.nombre ? 'active' : '';
-    const countBadge = t.pendientes_guias > 0 ? `<span class="liq-pill-count">${t.pendientes_guias}</span>` : '';
-    return `<button type="button" class="liq-pill ${active}" onclick="selectLiqTercero('${escapeHtml(t.nombre)}')">${escapeHtml(t.nombre)}${countBadge}</button>`;
+    return `<button type="button" class="liq-pill ${active}" onclick="selectLiqTercero('${escapeHtml(t.nombre)}')">${escapeHtml(t.nombre)}</button>`;
   }).join('');
 }
 
 function selectLiqTercero(nombre) {
   state.liq.selectedTercero = nombre;
   state.liq.terceroMonthFilter = 'ALL';
+  state.liq.terceroPendingLimit = 10;
   state.liq.terceroSelectedRows = new Set();
   state.liq.terceroHistExpanded = new Set();
   state.liq.terceroHistLimit = 10;
@@ -12744,15 +12696,22 @@ async function loadLiqTercero(showNotify) {
 function _getFilteredTerceroPendingGuides() {
   const data = state.liq.terceroData;
   if (!data) return [];
-  const list = data.guias_pendientes || [];
   const mf = state.liq.terceroMonthFilter || 'ALL';
-  if (mf === 'ALL') return list;
-  return list.filter((g) => String(g.fecha || '').slice(0, 7) === mf);
+  const filtered = (data.guias_pendientes || []).filter((g) => mf === 'ALL' || String(g.fecha || '').slice(0, 7) === mf);
+  return filtered.slice().sort((a, b) =>
+    String(b.fecha || '').localeCompare(String(a.fecha || '')) || ((b.row_num || 0) - (a.row_num || 0))
+  );
 }
 
 function setLiqTerceroMonthFilter(val) {
   state.liq.terceroMonthFilter = val || 'ALL';
+  state.liq.terceroPendingLimit = 10;
   state.liq.terceroSelectedRows = new Set();
+  renderLiqTerceroView();
+}
+
+function showMoreLiqTerceroPending() {
+  state.liq.terceroPendingLimit = (state.liq.terceroPendingLimit || 10) + 10;
   renderLiqTerceroView();
 }
 
@@ -12823,6 +12782,7 @@ function renderLiqTerceroView() {
   const allLiqs = data.liquidaciones || [];
   const hf = state.liq.terceroHistFilter || 'ALL';
   const filteredLiqs = allLiqs.filter((l) => hf === 'ALL' || l.estado === hf);
+  const visiblePending = pending.slice(0, state.liq.terceroPendingLimit || 10);
   const visibleLiqs = filteredLiqs.slice(0, state.liq.terceroHistLimit);
 
   container.innerHTML = `
@@ -12843,7 +12803,7 @@ function renderLiqTerceroView() {
 
       ${!pending.length
         ? '<div class="liq-row" style="grid-template-columns:1fr;"><span class="small muted">No hay guías pendientes por liquidar para este tercero.</span></div>'
-        : pending.map((g) => {
+        : visiblePending.map((g) => {
           const checked = state.liq.terceroSelectedRows.has(g.row_num) ? 'checked' : '';
           return `
             <label class="liq-terc-guide-row">
@@ -12860,6 +12820,13 @@ function renderLiqTerceroView() {
             </label>
           `;
         }).join('')}
+      ${pending.length > visiblePending.length ? `
+        <div style="padding:8px 12px; border-top:1px solid rgba(51,65,85,0.35);">
+          <button type="button" class="btn btn-sm btn-outline" style="width:100%;" onclick="showMoreLiqTerceroPending()">
+            Mostrar más (${pending.length - visiblePending.length} restantes)
+          </button>
+        </div>
+      ` : ''}
     </div>
 
     ${pending.length ? `
