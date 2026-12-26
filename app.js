@@ -12246,7 +12246,11 @@ function renderLiqSocioSheet() {
         </div>
       </div>
 
-      ${sh.ingresos_extras.length ? _renderLiqRows('ingresos_extras', sh.ingresos_extras, '') : ''}
+      <div class="liq-subhead">
+        <span>➕ Ingresos extras / Reembolsos a favor</span>
+        <button type="button" class="liq-add-inline" onclick="openLiqItemModal('ingresos_extras', -1)">+ Ingreso extra</button>
+      </div>
+      ${_renderLiqRows('ingresos_extras', sh.ingresos_extras, 'Sin ingresos extras (ej. reembolso de repuesto, préstamo a favor).')}
 
       <div class="liq-subtotal-row">
         <span>Total ingreso mes</span>
@@ -12385,7 +12389,25 @@ function openLiqItemModal(sectionKey, idx) {
   document.getElementById('liqItemIndex').value = String(idx);
   document.getElementById('liqItemModalTitle').textContent = (idx >= 0 ? '✏️ Editar ' : '➕ ') + (titles[sectionKey] || 'Ítem');
   const quickRow = document.getElementById('liqItemQuickRow');
-  if (quickRow) quickRow.style.display = (sectionKey === 'abonos' && idx < 0) ? 'flex' : 'none';
+  if (quickRow) {
+    if (sectionKey === 'abonos' && idx < 0) {
+      quickRow.style.display = 'flex';
+      quickRow.innerHTML = `
+        <button type="button" class="chip" onclick="prefillLiqAbonoPreset('ABONO')">💸 Abono socio</button>
+        <button type="button" class="chip" onclick="prefillLiqAbonoPreset('CHOFER')">👷 Pago chofer</button>
+        <button type="button" class="chip" onclick="prefillLiqAbonoPreset('OTRO')">📝 Otro gasto</button>
+      `;
+    } else if (sectionKey === 'ingresos_extras' && idx < 0) {
+      quickRow.style.display = 'flex';
+      quickRow.innerHTML = `
+        <button type="button" class="chip" onclick="prefillLiqIngresoPreset('REEMBOLSO')">🔧 Reembolso repuesto</button>
+        <button type="button" class="chip" onclick="prefillLiqIngresoPreset('PRESTAMO')">💵 Préstamo / Devolución</button>
+        <button type="button" class="chip" onclick="prefillLiqIngresoPreset('EXTRA')">🚛 Otro ingreso</button>
+      `;
+    } else {
+      quickRow.style.display = 'none';
+    }
+  }
 
   const existing = idx >= 0 && sh[sectionKey] ? sh[sectionKey][idx] : null;
   document.getElementById('liqItemConcepto').value = existing ? (existing.concepto || '') : '';
@@ -12398,6 +12420,20 @@ function openLiqItemModal(sectionKey, idx) {
     const el = document.getElementById('liqItemConcepto');
     if (el) el.focus();
   }, 60);
+}
+
+function prefillLiqIngresoPreset(kind) {
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const shortDt = _liqFmtShortDayMonth(todayIso);
+  document.getElementById('liqItemFecha').value = todayIso;
+  if (kind === 'REEMBOLSO') {
+    document.getElementById('liqItemConcepto').value = `Reembolso repuesto ${shortDt}`;
+  } else if (kind === 'PRESTAMO') {
+    document.getElementById('liqItemConcepto').value = `Devolución préstamo ${shortDt}`;
+  } else {
+    document.getElementById('liqItemConcepto').value = '';
+  }
+  document.getElementById('liqItemMonto').focus();
 }
 
 function prefillLiqAbonoPreset(kind) {
@@ -12538,9 +12574,10 @@ async function saveLiqSocioSheet() {
       }
     });
     sh.dirty = false;
+    state.flujo.dashboard = null; // Invalidar caché de Flujo de Caja
     raw.saved = Object.assign({}, raw.saved || {}, { actualizado_en: res.actualizado_en, estado: res.estado });
     renderLiqSocioSheet();
-    showToast(`Liquidación de ${raw.socio.nombre} guardada.`, 'ok');
+    showToast(`Liquidación de ${raw.socio.nombre} guardada y sincronizada con Flujo de Caja.`, 'ok');
   } catch (err) {
     showToast(err.message || 'No se pudo guardar la liquidación.', 'err');
   } finally {
