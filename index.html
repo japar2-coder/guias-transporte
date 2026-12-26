@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
-  <link rel="stylesheet" href="./styles.css?v=59" />
+  <link rel="stylesheet" href="./styles.css?v=60" />
 </head>
 <body>
   <header class="app-header">
@@ -99,6 +99,15 @@
           <div class="tile-body">
             <div class="tile-title">Flujo de Caja</div>
             <div class="tile-desc">Balance mensual, saldo banco, petróleo y pagos por cubrir</div>
+          </div>
+          <div class="tile-arrow">›</div>
+        </button>
+
+        <button id="tile-liquidaciones" class="module-tile tile-teal" onclick="openModule('liquidaciones')">
+          <div class="tile-icon">📑</div>
+          <div class="tile-body">
+            <div class="tile-title">Liquidaciones</div>
+            <div class="tile-desc">Cuenta corriente mensual de socios y facturas de terceros</div>
           </div>
           <div class="tile-arrow">›</div>
         </button>
@@ -1319,6 +1328,50 @@
       </div>
     </section>
 
+    <!-- ==================== MÓDULO 7: LIQUIDACIONES (SOCIOS Y TERCEROS) ==================== -->
+    <section id="tab-liq-socios" class="tab-panel">
+      <div class="card">
+        <div class="liq-selector-bar">
+          <div id="liqSociosPills" class="liq-pills">
+            <span class="small muted">Cargando socios...</span>
+          </div>
+          <div class="ch-month-nav" style="flex-shrink:0;">
+            <button type="button" class="btn btn-sm btn-outline" onclick="stepLiqSocioMonth(-1)">◀</button>
+            <input id="liqSocioMonthInput" type="month" class="ch-month-input" onchange="onLiqSocioMonthChange()" />
+            <button type="button" class="btn btn-sm btn-outline" onclick="stepLiqSocioMonth(1)">▶</button>
+            <button type="button" class="btn btn-sm btn-outline" title="Actualizar" onclick="loadLiqSocio(true)">🔄</button>
+          </div>
+        </div>
+
+        <div id="liqSocioContainer">
+          <div class="liq-empty-state">
+            <div class="liq-empty-ico">🤝</div>
+            <div style="font-weight:700; color:var(--text); margin-bottom:4px;">Selecciona un socio</div>
+            <div class="small">Elige Daniel, Renato o José para cargar únicamente su liquidación del mes.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-liq-terceros" class="tab-panel">
+      <div class="card">
+        <div class="liq-selector-bar">
+          <div id="liqTercerosPills" class="liq-pills">
+            <span class="small muted">Cargando terceros...</span>
+          </div>
+          <button type="button" class="btn btn-sm btn-outline" title="Actualizar" onclick="refreshLiqTercerosView()">🔄</button>
+        </div>
+
+        <div id="liqTerceroContainer">
+          <div class="liq-empty-state">
+            <div class="liq-empty-ico">🚛</div>
+            <div style="font-weight:700; color:var(--text); margin-bottom:4px;">Selecciona un tercero</div>
+            <div class="small">Elige un fletero para enviar sus guías por WhatsApp y recepcionar su factura.</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- ==================== MÓDULO 3: CHOFERES Y QUINCENAS ==================== -->
     <section id="tab-choferes-quincenas" class="tab-panel">
       <div class="card">
@@ -1601,6 +1654,18 @@
     <button class="nav-btn" data-tab="flujo-fijos" onclick="switchTab('flujo-fijos')">
       <span class="ico">📋</span>
       <span>Fijos Mensuales</span>
+    </button>
+  </nav>
+
+  <!-- Bottom Navigation: Módulo 7 Liquidaciones -->
+  <nav id="nav-liquidaciones" class="bottom-nav" style="display:none;">
+    <button class="nav-btn active" data-tab="liq-socios" onclick="switchTab('liq-socios')">
+      <span class="ico">🤝</span>
+      <span>Socios</span>
+    </button>
+    <button class="nav-btn" data-tab="liq-terceros" onclick="switchTab('liq-terceros')">
+      <span class="ico">🚛</span>
+      <span>Terceros</span>
     </button>
   </nav>
 
@@ -2397,6 +2462,118 @@
     </div>
   </div>
 
+  <!-- Modal: Agregar / Editar Línea de Liquidación Socio -->
+  <div id="liqItemModal" class="modal-backdrop" onclick="closeModal('liqItemModal')">
+    <div class="modal" style="max-width:460px;" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 id="liqItemModalTitle">Agregar ítem</h3>
+        <button class="close-x" onclick="closeModal('liqItemModal')">&times;</button>
+      </div>
+      <input type="hidden" id="liqItemSection" value="" />
+      <input type="hidden" id="liqItemIndex" value="-1" />
+      <div id="liqItemQuickRow" style="display:none; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+        <button type="button" class="chip" onclick="prefillLiqAbonoPreset('ABONO')">💸 Abono socio</button>
+        <button type="button" class="chip" onclick="prefillLiqAbonoPreset('CHOFER')">👷 Pago chofer</button>
+        <button type="button" class="chip" onclick="prefillLiqAbonoPreset('OTRO')">📝 Otro gasto</button>
+      </div>
+      <div class="liq-form-grid">
+        <div class="field full">
+          <label>Concepto</label>
+          <input id="liqItemConcepto" type="text" placeholder="Ej: Abono Daniel 5-10, Cheque Neumático..." />
+        </div>
+        <div class="field">
+          <label>Monto (CLP)</label>
+          <input id="liqItemMonto" type="number" inputmode="numeric" min="0" step="1" placeholder="Ej: 500000" />
+        </div>
+        <div class="field">
+          <label>Fecha (opcional)</label>
+          <input id="liqItemFecha" type="date" />
+        </div>
+        <div class="field full">
+          <label>Detalle / Nota (opcional)</label>
+          <input id="liqItemDetalle" type="text" placeholder="Ej: 450 L · San Andrés, cuota 3/6..." />
+        </div>
+      </div>
+      <div class="btn-row" style="margin-top:14px;">
+        <button type="button" class="btn btn-primary" style="flex:1;" onclick="submitLiqItemModal()">💾 Aplicar</button>
+        <button type="button" class="btn btn-outline" onclick="closeModal('liqItemModal')">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal: Ver Viajes del Mes del Socio -->
+  <div id="liqViajesModal" class="modal-backdrop" onclick="closeModal('liqViajesModal')">
+    <div class="modal" style="max-width:560px;" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 id="liqViajesModalTitle">Viajes del Mes</h3>
+        <button class="close-x" onclick="closeModal('liqViajesModal')">&times;</button>
+      </div>
+      <div id="liqViajesModalBody" style="max-height:62vh; overflow-y:auto;"></div>
+    </div>
+  </div>
+
+  <!-- Modal: Recepcionar Factura de Tercero (IA + Flujo de Caja 30d) -->
+  <div id="liqTerceroFacturaModal" class="modal-backdrop" onclick="closeModal('liqTerceroFacturaModal')">
+    <div class="modal" style="max-width:520px;" onclick="event.stopPropagation()">
+      <div class="modal-header">
+        <h3 id="liqTercFactTitle">🧾 Recepcionar Factura</h3>
+        <button class="close-x" onclick="closeModal('liqTerceroFacturaModal')">&times;</button>
+      </div>
+      <input type="hidden" id="liqTercFactEditId" value="" />
+      <div id="liqTercFactResumenGuias" class="small muted" style="margin-bottom:10px; padding:8px 10px; border-radius:8px; background:rgba(15,23,42,0.7); border:1px solid var(--border);"></div>
+
+      <div class="field" style="margin-bottom:10px;">
+        <label>Adjuntar Factura (Foto, Galería o PDF)</label>
+        <div class="btn-row">
+          <label class="btn btn-sm btn-outline" style="flex:1; text-align:center; cursor:pointer;">
+            📷 Foto / PDF
+            <input id="liqTercFactFile" type="file" accept="image/*,application/pdf" style="display:none;" onchange="onLiqTerceroFilePicked(this)" />
+          </label>
+          <button type="button" id="btnLiqTercAnalyzeAI" class="btn btn-sm btn-primary" style="flex:1;" disabled onclick="analyzeLiqTerceroFacturaAI()">✨ Leer con IA</button>
+        </div>
+        <div id="liqTercFactFileStatus" class="small muted" style="margin-top:5px;"></div>
+      </div>
+
+      <div id="liqTercFactDiffWarn" class="small" style="display:none; margin-bottom:10px; padding:8px 10px; border-radius:8px; background:rgba(234,179,8,0.12); border:1px solid rgba(234,179,8,0.45); color:#fde047;"></div>
+
+      <div class="liq-form-grid">
+        <div class="field">
+          <label>N° Factura</label>
+          <input id="liqTercFactNum" type="text" placeholder="Ej: 452" />
+        </div>
+        <div class="field">
+          <label>Fecha Emisión</label>
+          <input id="liqTercFactFecha" type="date" onchange="onLiqTercFactFechaChange()" />
+        </div>
+        <div class="field">
+          <label>Vencimiento (30 días)</label>
+          <input id="liqTercFactVenc" type="date" />
+        </div>
+        <div class="field">
+          <label>Monto Neto (CLP)</label>
+          <input id="liqTercFactNeto" type="number" inputmode="numeric" min="0" oninput="onLiqTercFactNetoInput()" />
+        </div>
+        <div class="field">
+          <label>IVA (CLP)</label>
+          <input id="liqTercFactIva" type="number" inputmode="numeric" min="0" oninput="recalcLiqTercFactTotal()" />
+        </div>
+        <div class="field">
+          <label>Total Factura (CLP)</label>
+          <input id="liqTercFactTotal" type="number" inputmode="numeric" min="0" />
+        </div>
+        <div class="field full">
+          <label>Nota (opcional)</label>
+          <input id="liqTercFactNota" type="text" placeholder="Ej: Factura enviada por WhatsApp" />
+        </div>
+      </div>
+
+      <div class="btn-row" style="margin-top:14px;">
+        <button type="button" class="btn btn-success" style="flex:1;" onclick="submitLiqTerceroFactura()">💾 Guardar y Enviar a Flujo de Caja</button>
+        <button type="button" class="btn btn-outline" onclick="closeModal('liqTerceroFacturaModal')">Cancelar</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Loader & Toast -->
   <div id="loaderOverlay" class="loader-overlay">
     <div class="spinner"></div>
@@ -2404,6 +2581,6 @@
   </div>
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=59"></script>
+  <script src="./app.js?v=60"></script>
 </body>
 </html>

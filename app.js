@@ -130,6 +130,23 @@ const state = {
     limit: 10,
     plantillaDraft: []
   },
+  // Módulo 7: Liquidaciones (Socios y Terceros — Exclusivo Admin)
+  liq: {
+    sociosCatalog: [],
+    selectedSocio: '',
+    month: '',
+    socioRaw: null,
+    sheet: null,
+    tercerosCatalog: [],
+    selectedTercero: '',
+    terceroData: null,
+    terceroMonthFilter: 'ALL',
+    terceroSelectedRows: new Set(),
+    terceroHistFilter: 'ALL',
+    terceroHistExpanded: new Set(),
+    terceroHistLimit: 10,
+    terceroFactFile: null
+  },
   // Módulo 3: Choferes y Quincenas
   choferesMod: {
     dashboard: null,
@@ -426,7 +443,7 @@ function canAccessModule(mod) {
   if (mod === 'choferes') {
     return hasPerm('choferes_ver') || hasPerm('choferes_pagar') || hasPerm('choferes_cerrar');
   }
-  if (mod === 'flujo') {
+  if (mod === 'flujo' || mod === 'liquidaciones') {
     return isAdmin();
   }
   return true; // inicio y ajustes (conexión)
@@ -454,6 +471,7 @@ function getDefaultTabForModule(mod) {
     return 'choferes-quincenas';
   }
   if (mod === 'flujo') return 'flujo-caja';
+  if (mod === 'liquidaciones') return 'liq-socios';
   if (mod === 'ajustes') return 'ajustes-conexion';
   return 'inicio';
 }
@@ -480,12 +498,14 @@ function applyPermissionsUI() {
   const tileChoferes = document.getElementById('tile-choferes');
   const tileIns = document.getElementById('tile-insumos');
   const tileFlujo = document.getElementById('tile-flujo');
+  const tileLiq = document.getElementById('tile-liquidaciones');
   if (tileFact) tileFact.style.display = canAccessModule('facturacion') ? 'flex' : 'none';
   if (tileComb) tileComb.style.display = canAccessModule('combustible') ? 'flex' : 'none';
   if (tileMant) tileMant.style.display = canAccessModule('mantenciones') ? 'flex' : 'none';
   if (tileChoferes) tileChoferes.style.display = canAccessModule('choferes') ? 'flex' : 'none';
   if (tileIns) tileIns.style.display = canAccessModule('insumos') ? 'flex' : 'none';
   if (tileFlujo) tileFlujo.style.display = admin ? 'flex' : 'none';
+  if (tileLiq) tileLiq.style.display = admin ? 'flex' : 'none';
 
   const tFactTitle = document.getElementById('tile-fact-title');
   const tFactDesc = document.getElementById('tile-fact-desc');
@@ -736,6 +756,7 @@ function openModule(mod) {
   const navChoferes = document.getElementById('nav-choferes');
   const navIns = document.getElementById('nav-insumos');
   const navFlujo = document.getElementById('nav-flujo');
+  const navLiq = document.getElementById('nav-liquidaciones');
   const navAj = document.getElementById('nav-ajustes');
 
   navFact.style.display = 'none';
@@ -744,6 +765,7 @@ function openModule(mod) {
   if (navChoferes) navChoferes.style.display = 'none';
   if (navIns) navIns.style.display = 'none';
   if (navFlujo) navFlujo.style.display = 'none';
+  if (navLiq) navLiq.style.display = 'none';
   if (navAj) navAj.style.display = 'none';
 
   if (mod === 'inicio') {
@@ -803,6 +825,15 @@ function openModule(mod) {
     if (state.connected && !state.flujo.dashboard) {
       loadFlujoDashboard(false);
     }
+  } else if (mod === 'liquidaciones') {
+    backBtn.style.display = 'inline-flex';
+    titleEl.textContent = 'Liquidaciones';
+    subEl.textContent = 'Socios · Terceros';
+    if (navLiq) navLiq.style.display = 'flex';
+    switchTab('liq-socios');
+    if (state.connected) {
+      initLiquidacionesModule();
+    }
   } else if (mod === 'ajustes') {
     const canSeeAj = isAdmin() || hasPerm('ajustes_ver') || hasPerm('ajustes_editar');
     backBtn.style.display = 'inline-flex';
@@ -822,8 +853,8 @@ function switchTab(tabName) {
     return;
   }
   const canSeeAjSub = isAdmin() || hasPerm('ajustes_ver') || hasPerm('ajustes_editar');
-  if (!isAdmin() && (tabName === 'ajustes-usuarios' || tabName.startsWith('flujo-'))) {
-    tabName = tabName.startsWith('flujo-') ? 'inicio' : 'ajustes-conexion';
+  if (!isAdmin() && (tabName === 'ajustes-usuarios' || tabName.startsWith('flujo-') || tabName.startsWith('liq-'))) {
+    tabName = (tabName.startsWith('flujo-') || tabName.startsWith('liq-')) ? 'inicio' : 'ajustes-conexion';
   }
   if (!canSeeAjSub && (tabName === 'ajustes-clientes' || tabName === 'ajustes-flota' || tabName === 'ajustes-choferes')) {
     tabName = 'ajustes-conexion';
@@ -836,6 +867,7 @@ function switchTab(tabName) {
   const navMant = document.getElementById('nav-mantenciones');
   const navIns = document.getElementById('nav-insumos');
   const navFlujo = document.getElementById('nav-flujo');
+  const navLiq = document.getElementById('nav-liquidaciones');
   const navAj = document.getElementById('nav-ajustes');
 
   if ((tabName === 'capturar' || tabName === 'facturar' || tabName === 'pagos' || tabName === 'reparos' || tabName === 'buscar' || tabName === 'resumen-flota') && state.currentModule !== 'facturacion') {
@@ -896,6 +928,20 @@ function switchTab(tabName) {
     if (navMant) navMant.style.display = 'none';
     if (navIns) navIns.style.display = 'none';
     if (navFlujo) navFlujo.style.display = 'flex';
+    if (navLiq) navLiq.style.display = 'none';
+    if (navAj) navAj.style.display = 'none';
+  }
+  if (tabName.startsWith('liq-') && state.currentModule !== 'liquidaciones') {
+    state.currentModule = 'liquidaciones';
+    document.getElementById('btnBackHome').style.display = 'inline-flex';
+    document.getElementById('headerTitle').textContent = 'Liquidaciones';
+    document.getElementById('headerSub').textContent = 'Socios · Terceros';
+    navFact.style.display = 'none';
+    navComb.style.display = 'none';
+    if (navMant) navMant.style.display = 'none';
+    if (navIns) navIns.style.display = 'none';
+    if (navFlujo) navFlujo.style.display = 'none';
+    if (navLiq) navLiq.style.display = 'flex';
     if (navAj) navAj.style.display = 'none';
   }
   if (tabName.startsWith('ajustes-') && state.currentModule !== 'ajustes') {
@@ -944,6 +990,10 @@ function switchTab(tabName) {
   } else if (tabName.startsWith('flujo-') && state.connected) {
     if (!state.flujo.dashboard) loadFlujoDashboard(false);
     else if (tabName === 'flujo-fijos') renderFlujoPlantilla();
+  } else if (tabName === 'liq-socios' && state.connected) {
+    if (!state.liq.sociosCatalog.length) loadLiqSociosCatalog();
+  } else if (tabName === 'liq-terceros' && state.connected) {
+    if (!state.liq.tercerosCatalog.length) loadLiqTercerosCatalog();
   }
 }
 
@@ -11852,6 +11902,1239 @@ async function deleteChoferPagoItem(id) {
     state.flujo.dashboard = null;
     showToast('Movimiento eliminado.', 'info');
     await loadChoferesDashboard(false);
+  } catch (err) {
+    showToast(err.message || 'No se pudo eliminar.', 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+
+/* ============================================================================
+   MÓDULO 7: LIQUIDACIONES (SOCIOS / DUEÑOS Y TERCEROS / FLETEROS)
+   Exclusivo Admin General (APP_PIN)
+============================================================================ */
+
+const _LIQ_MONTH_NAMES_ES = [
+  'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio',
+  'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'
+];
+
+function _liqCurrentMonthIso() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function _liqMonthLabelEs(monthIso) {
+  if (!monthIso || !/^\d{4}-\d{2}$/.test(monthIso)) return monthIso || '';
+  const [y, m] = monthIso.split('-').map(Number);
+  return `${_LIQ_MONTH_NAMES_ES[(m || 1) - 1] || m} ${y}`;
+}
+
+function _liqFmtDateCL(iso) {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso || '';
+  return `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+}
+
+function _liqFmtShortDayMonth(iso) {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
+  return `${iso.slice(8, 10)}-${iso.slice(5, 7)}`;
+}
+
+function _liqAddDaysIso(iso, days) {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}$/.test(iso)) return '';
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(y, m - 1, d, 12, 0, 0);
+  dt.setDate(dt.getDate() + (parseInt(days, 10) || 0));
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+
+function _liqReadFileBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = String(reader.result || '');
+      const comma = res.indexOf(',');
+      resolve({
+        name: file.name || 'archivo',
+        mimeType: file.type || 'application/octet-stream',
+        base64: comma >= 0 ? res.slice(comma + 1) : res
+      });
+    };
+    reader.onerror = () => reject(new Error('No se pudo leer el archivo.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function initLiquidacionesModule() {
+  if (!state.liq.month) {
+    state.liq.month = _liqCurrentMonthIso();
+  }
+  const mInput = document.getElementById('liqSocioMonthInput');
+  if (mInput) mInput.value = state.liq.month;
+
+  if (!state.liq.sociosCatalog.length) {
+    loadLiqSociosCatalog();
+  } else {
+    renderLiqSociosPills();
+  }
+}
+
+/* ========================= 7A. SOCIOS / DUEÑOS ========================= */
+
+async function loadLiqSociosCatalog() {
+  const pillsEl = document.getElementById('liqSociosPills');
+  if (pillsEl) pillsEl.innerHTML = '<span class="small muted">Cargando socios...</span>';
+  try {
+    const res = await apiCall('get_liq_socios_catalog');
+    state.liq.sociosCatalog = res.socios || [];
+    renderLiqSociosPills();
+  } catch (err) {
+    if (pillsEl) pillsEl.innerHTML = `<span class="small" style="color:#fca5a5;">${escapeHtml(err.message)}</span>`;
+  }
+}
+
+function renderLiqSociosPills() {
+  const pillsEl = document.getElementById('liqSociosPills');
+  if (!pillsEl) return;
+  const list = state.liq.sociosCatalog || [];
+  if (!list.length) {
+    pillsEl.innerHTML = '<span class="small muted">Sin socios configurados en Ajustes → Flota</span>';
+    return;
+  }
+  pillsEl.innerHTML = list.map((s) => {
+    const active = state.liq.selectedSocio === s.nombre ? 'active' : '';
+    return `<button type="button" class="liq-pill ${active}" onclick="selectLiqSocio('${escapeHtml(s.nombre)}')">${escapeHtml(s.nombre)}</button>`;
+  }).join('');
+}
+
+function selectLiqSocio(nombre) {
+  if (state.liq.sheet && state.liq.sheet.dirty && state.liq.selectedSocio && state.liq.selectedSocio !== nombre) {
+    if (!confirm(`Tienes cambios sin guardar en ${state.liq.selectedSocio}. ¿Cambiar a ${nombre} igualmente?`)) {
+      return;
+    }
+  }
+  state.liq.selectedSocio = nombre;
+  renderLiqSociosPills();
+  loadLiqSocio(false);
+}
+
+function onLiqSocioMonthChange() {
+  const inp = document.getElementById('liqSocioMonthInput');
+  if (!inp || !inp.value) return;
+  state.liq.month = inp.value;
+  if (state.liq.selectedSocio) {
+    loadLiqSocio(false);
+  }
+}
+
+function stepLiqSocioMonth(delta) {
+  const cur = state.liq.month || _liqCurrentMonthIso();
+  const [y, m] = cur.split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1 + delta, 1, 12, 0, 0);
+  state.liq.month = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`;
+  const inp = document.getElementById('liqSocioMonthInput');
+  if (inp) inp.value = state.liq.month;
+  if (state.liq.selectedSocio) {
+    loadLiqSocio(false);
+  }
+}
+
+function _mergeLiqAutoList(savedList, autoList, excludedSet) {
+  const out = Array.isArray(savedList) ? savedList.map((it) => Object.assign({}, it)) : [];
+  const seenKeys = new Set(out.map((x) => x.source_key).filter(Boolean));
+  (autoList || []).forEach((item) => {
+    if (item.source_key && (seenKeys.has(item.source_key) || excludedSet.has(item.source_key))) return;
+    out.push(Object.assign({}, item));
+  });
+  return out;
+}
+
+function _buildLiqSocioSheetModel(res) {
+  const auto = res.auto || {};
+  const savedDatos = res.saved && res.saved.datos ? res.saved.datos : null;
+  const excludedKeys = Array.isArray(savedDatos && savedDatos.excluded_keys) ? savedDatos.excluded_keys.slice() : [];
+  const excludedSet = new Set(excludedKeys);
+
+  const hasCustomNeto = savedDatos && savedDatos.ingreso_neto_custom !== null && savedDatos.ingreso_neto_custom !== undefined;
+  const hasCustomIva = savedDatos && savedDatos.iva_custom !== null && savedDatos.iva_custom !== undefined;
+
+  return {
+    ingreso_neto_custom: hasCustomNeto ? Number(savedDatos.ingreso_neto_custom) : null,
+    iva_custom: hasCustomIva ? Number(savedDatos.iva_custom) : null,
+    ingresos_extras: Array.isArray(savedDatos && savedDatos.ingresos_extras) ? savedDatos.ingresos_extras.map((x) => Object.assign({}, x)) : [],
+    petroleo: _mergeLiqAutoList(savedDatos && savedDatos.petroleo, auto.petroleo, excludedSet),
+    creditos: _mergeLiqAutoList(savedDatos && savedDatos.creditos, auto.creditos, excludedSet),
+    gastos_app: _mergeLiqAutoList(savedDatos && savedDatos.gastos_app, auto.gastos_app, excludedSet),
+    gastos_extras: Array.isArray(savedDatos && savedDatos.gastos_extras) ? savedDatos.gastos_extras.map((x) => Object.assign({}, x)) : [],
+    abonos: _mergeLiqAutoList(savedDatos && savedDatos.abonos, auto.choferes, excludedSet),
+    excluded_keys: excludedKeys,
+    dirty: false
+  };
+}
+
+function _computeLiqSocioTotals() {
+  const raw = state.liq.socioRaw;
+  const sh = state.liq.sheet;
+  if (!raw || !sh) return null;
+  const auto = raw.auto || {};
+
+  const ingresoNeto = sh.ingreso_neto_custom !== null ? Math.round(Number(sh.ingreso_neto_custom) || 0) : Math.round(Number(auto.ingreso_neto) || 0);
+  const ivaFactura = sh.iva_custom !== null ? Math.round(Number(sh.iva_custom) || 0) : Math.round(Number(auto.iva_factura) || 0);
+  const sumArr = (arr) => (arr || []).reduce((acc, it) => acc + Math.round(Number(it.monto) || 0), 0);
+
+  const totalExtrasIng = sumArr(sh.ingresos_extras);
+  const totalIngresos = ingresoNeto + ivaFactura + totalExtrasIng;
+
+  const totalPetroleo = sumArr(sh.petroleo);
+  const totalCreditos = sumArr(sh.creditos);
+  const totalGastosApp = sumArr(sh.gastos_app);
+  const totalGastosExtras = sumArr(sh.gastos_extras);
+  const totalGastosPrevios = totalPetroleo + totalCreditos + totalGastosApp + totalGastosExtras;
+
+  const saldoDisponible = totalIngresos - totalGastosPrevios;
+  const totalAbonos = sumArr(sh.abonos);
+  const totalEnContra = totalGastosPrevios + totalAbonos;
+  const saldoFinal = totalIngresos - totalEnContra;
+
+  return {
+    ingresoNeto,
+    ivaFactura,
+    totalExtrasIng,
+    totalIngresos,
+    totalPetroleo,
+    totalCreditos,
+    totalGastosApp,
+    totalGastosExtras,
+    totalGastosPrevios,
+    saldoDisponible,
+    totalAbonos,
+    totalEnContra,
+    saldoFinal
+  };
+}
+
+async function loadLiqSocio(forceReload) {
+  const socio = state.liq.selectedSocio;
+  if (!socio) {
+    renderLiqSocioSheet();
+    return;
+  }
+  const mes = state.liq.month || _liqCurrentMonthIso();
+  const container = document.getElementById('liqSocioContainer');
+  if (container) {
+    container.innerHTML = `<div class="liq-empty-state"><div class="small">Cargando liquidación de <b>${escapeHtml(socio)}</b> (${escapeHtml(_liqMonthLabelEs(mes))})...</div></div>`;
+  }
+  try {
+    const res = await apiCall('get_liq_socio', { socio, mes });
+    state.liq.socioRaw = res;
+    state.liq.sheet = _buildLiqSocioSheetModel(res);
+    renderLiqSocioSheet();
+    if (forceReload) showToast(`Liquidación de ${socio} actualizada.`, 'info');
+  } catch (err) {
+    if (container) {
+      container.innerHTML = `<div class="liq-empty-state"><div style="color:#fca5a5;">${escapeHtml(err.message)}</div></div>`;
+    }
+  }
+}
+
+function _renderLiqRows(sectionKey, items, emptyText) {
+  if (!items || !items.length) {
+    return `<div class="liq-row" style="grid-template-columns:1fr;"><span class="small muted">${escapeHtml(emptyText)}</span></div>`;
+  }
+  return items.map((it, idx) => {
+    const autoBadge = it.auto ? '<span class="liq-auto-tag">Auto</span>' : '';
+    const subParts = [];
+    if (it.detalle) subParts.push(escapeHtml(it.detalle));
+    return `
+      <div class="liq-row">
+        <div class="liq-row-label">
+          <div class="liq-row-title">${escapeHtml(it.concepto || 'Sin concepto')}</div>
+          ${(autoBadge || subParts.length) ? `<div class="liq-row-sub">${autoBadge}${subParts.join(' · ')}</div>` : ''}
+        </div>
+        <div class="liq-row-amount" title="Toca para editar" onclick="openLiqItemModal('${sectionKey}', ${idx})">${formatCLP(it.monto)}</div>
+        <div class="liq-row-actions">
+          <button type="button" class="liq-icon-btn" title="Editar" onclick="openLiqItemModal('${sectionKey}', ${idx})">✏️</button>
+          <button type="button" class="liq-icon-btn" title="Quitar" onclick="removeLiqItem('${sectionKey}', ${idx})">✕</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function renderLiqSocioSheet() {
+  const container = document.getElementById('liqSocioContainer');
+  if (!container) return;
+
+  if (!state.liq.selectedSocio || !state.liq.socioRaw || !state.liq.sheet) {
+    container.innerHTML = `
+      <div class="liq-empty-state">
+        <div class="liq-empty-ico">🤝</div>
+        <div style="font-weight:700; color:var(--text); margin-bottom:4px;">Selecciona un socio</div>
+        <div class="small">Elige Daniel, Renato o José para cargar únicamente su liquidación del mes.</div>
+      </div>
+    `;
+    return;
+  }
+
+  const raw = state.liq.socioRaw;
+  const sh = state.liq.sheet;
+  const t = _computeLiqSocioTotals();
+  const auto = raw.auto || {};
+  const socio = raw.socio || {};
+  const patentesTxt = (socio.camiones || []).join(', ') || (socio.patentes || []).join(', ');
+  const mesLabel = _liqMonthLabelEs(raw.mes);
+  const mesPagoLabel = _liqMonthLabelEs(raw.mes_pago);
+  const savedInfo = raw.saved && raw.saved.actualizado_en ? `Guardado ${raw.saved.actualizado_en}` : 'Sin guardar aún';
+  const dirtyBadge = sh.dirty
+    ? '<span class="badge badge-warn">Sin guardar</span>'
+    : `<span class="small muted">${escapeHtml(savedInfo)}</span>`;
+
+  const saldoClass = t.saldoFinal > 0 ? 'pos' : (t.saldoFinal < 0 ? 'neg' : 'zero');
+  const saldoHint = t.saldoFinal > 0
+    ? 'Saldo a favor del socio'
+    : (t.saldoFinal < 0 ? 'Saldo en contra (pasado)' : 'Saldado en cero');
+
+  container.innerHTML = `
+    <div class="liq-meta-strip">
+      <div>
+        <strong style="color:var(--text);">${escapeHtml(socio.nombre)}</strong>
+        ${patentesTxt ? `<span> · ${escapeHtml(patentesTxt)}</span>` : ''}
+        <div class="small muted">Viajes de ${escapeHtml(mesLabel)} → Pagos y abonos en ${escapeHtml(mesPagoLabel)}</div>
+      </div>
+      <div>${dirtyBadge}</div>
+    </div>
+
+    <!-- 1. INGRESOS -->
+    <div class="liq-sheet">
+      <div class="liq-sec-head">
+        <span>1. Ingresos (${escapeHtml(mesLabel)})</span>
+        <button type="button" class="liq-add-inline" onclick="openLiqItemModal('ingresos_extras', -1)">+ Ingreso extra</button>
+      </div>
+
+      <div class="liq-row">
+        <div class="liq-row-label">
+          <div class="liq-row-title">INGRESO MES</div>
+          <div class="liq-row-sub">
+            ${sh.ingreso_neto_custom !== null ? '<span class="liq-auto-tag" style="background:rgba(234,179,8,0.18);color:#fde047;">Editado</span>' : '<span class="liq-auto-tag">Viajes</span>'}
+            <button type="button" class="liq-add-inline" style="padding:0; font-size:11.5px;" onclick="openLiqViajesModal()">Ver ${auto.cant_viajes || 0} viaje(s)</button>
+          </div>
+        </div>
+        <div class="liq-row-amount" title="Toca para editar" onclick="editLiqBaseIncome('ingreso_neto')">${formatCLP(t.ingresoNeto)}</div>
+        <div class="liq-row-actions">
+          <button type="button" class="liq-icon-btn" title="Editar" onclick="editLiqBaseIncome('ingreso_neto')">✏️</button>
+        </div>
+      </div>
+
+      <div class="liq-row">
+        <div class="liq-row-label">
+          <div class="liq-row-title">IVA Factura</div>
+          <div class="liq-row-sub">
+            ${sh.iva_custom !== null ? '<span class="liq-auto-tag" style="background:rgba(234,179,8,0.18);color:#fde047;">Editado</span>' : '<span class="liq-auto-tag">19%</span>'}
+            <span>${auto.cant_sin_iva ? `${auto.cant_sin_iva} viaje(s) sin IVA excluidos` : 'Sobre viajes afectos'}</span>
+          </div>
+        </div>
+        <div class="liq-row-amount" title="Toca para editar" onclick="editLiqBaseIncome('iva_factura')">${formatCLP(t.ivaFactura)}</div>
+        <div class="liq-row-actions">
+          <button type="button" class="liq-icon-btn" title="Editar" onclick="editLiqBaseIncome('iva_factura')">✏️</button>
+        </div>
+      </div>
+
+      ${sh.ingresos_extras.length ? _renderLiqRows('ingresos_extras', sh.ingresos_extras, '') : ''}
+
+      <div class="liq-subtotal-row">
+        <span>Total ingreso mes</span>
+        <span>${formatCLP(t.totalIngresos)}</span>
+      </div>
+    </div>
+
+    <!-- 2. GASTOS PREVIOS (CON LOS QUE PARTE EL MES) -->
+    <div class="liq-sheet">
+      <div class="liq-sec-head">
+        <span>2. Gastos previos (inicio de mes)</span>
+        <span style="font-variant-numeric:tabular-nums;">${formatCLP(t.totalGastosPrevios)}</span>
+      </div>
+
+      <div class="liq-subhead">
+        <span>⛽ Petróleo (cargas del mes · fecha cheque)</span>
+        <button type="button" class="liq-add-inline" onclick="openLiqItemModal('petroleo', -1)">+ Petróleo</button>
+      </div>
+      ${_renderLiqRows('petroleo', sh.petroleo, 'Sin compras de petróleo registradas en este mes.')}
+
+      <div class="liq-subhead">
+        <span>🏦 Crédito / Cuotas fijas</span>
+        <button type="button" class="liq-add-inline" onclick="openLiqItemModal('creditos', -1)">+ Cuota fija</button>
+      </div>
+      ${_renderLiqRows('creditos', sh.creditos, 'Sin cuotas fijas de crédito para este mes.')}
+
+      <div class="liq-subhead">
+        <span>🔧 Gastos de la App (Mantención / Documentos)</span>
+        <button type="button" class="liq-add-inline" onclick="openLiqItemModal('gastos_app', -1)">+ Agregar</button>
+      </div>
+      ${_renderLiqRows('gastos_app', sh.gastos_app, 'Sin gastos de mantención o documentos en este mes.')}
+
+      <div class="liq-subhead">
+        <span>🧾 Gastos extras previos (TC, neumáticos, otros)</span>
+        <button type="button" class="liq-add-inline" onclick="openLiqItemModal('gastos_extras', -1)">+ Gasto extra</button>
+      </div>
+      ${_renderLiqRows('gastos_extras', sh.gastos_extras, 'Sin gastos extras agregados.')}
+
+      <div class="liq-subtotal-row">
+        <span>Subtotal gastos previos</span>
+        <span>${formatCLP(t.totalGastosPrevios)}</span>
+      </div>
+      <div class="liq-disponible-row">
+        <span>Saldo inicial disponible</span>
+        <span>${formatCLP(t.saldoDisponible)}</span>
+      </div>
+    </div>
+
+    <!-- 3. ABONOS Y PAGOS DURANTE EL MES -->
+    <div class="liq-sheet">
+      <div class="liq-sec-head">
+        <span>3. Abonos y pagos durante el mes</span>
+        <button type="button" class="liq-add-inline" onclick="openLiqItemModal('abonos', -1)">+ Abono / Pago</button>
+      </div>
+      ${_renderLiqRows('abonos', sh.abonos, 'Aún no registras abonos ni pagos a chofer en este mes.')}
+      <div class="liq-subtotal-row">
+        <span>Total abonos y pagos</span>
+        <span>${formatCLP(t.totalAbonos)}</span>
+      </div>
+    </div>
+
+    <!-- 4. RESUMEN FINAL -->
+    <div class="liq-summary-box">
+      <div class="liq-summary-grid">
+        <div class="liq-summary-cell">
+          <div class="lbl">A favor (Ingresos)</div>
+          <div class="val" style="color:#86efac;">${formatCLP(t.totalIngresos)}</div>
+        </div>
+        <div class="liq-summary-cell">
+          <div class="lbl">En contra (Gastos + Abonos)</div>
+          <div class="val" style="color:#fca5a5;">${formatCLP(t.totalEnContra)}</div>
+        </div>
+      </div>
+
+      <div class="liq-saldo-final ${saldoClass}">
+        <div>
+          <div style="font-size:13px; font-weight:700;">Total Líquido / Saldo</div>
+          <div class="small muted">${escapeHtml(saldoHint)}</div>
+        </div>
+        <div class="val">${formatCLP(t.saldoFinal)}</div>
+      </div>
+
+      <div class="btn-row" style="margin-top:12px;">
+        <button type="button" class="btn btn-success" style="flex:1.2;" onclick="saveLiqSocioSheet()">💾 Guardar</button>
+        <button type="button" class="btn btn-outline" style="flex:1;" onclick="copyLiqSocioWhatsApp()">📲 WhatsApp</button>
+        <button type="button" class="btn btn-outline" style="flex:0.8;" onclick="printLiqSocioPdf()">🖨️ PDF</button>
+      </div>
+
+      ${sh.excluded_keys.length ? `
+        <div style="text-align:center; margin-top:10px;">
+          <button type="button" class="liq-add-inline" style="color:var(--muted); font-weight:500;" onclick="restoreLiqExcludedSuggestions()">
+            ${sh.excluded_keys.length} sugerencia(s) automática(s) oculta(s) · Restaurar
+          </button>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+function editLiqBaseIncome(field) {
+  const raw = state.liq.socioRaw;
+  const sh = state.liq.sheet;
+  if (!raw || !sh) return;
+  const autoVal = field === 'ingreso_neto' ? (raw.auto.ingreso_neto || 0) : (raw.auto.iva_factura || 0);
+  const curVal = field === 'ingreso_neto'
+    ? (sh.ingreso_neto_custom !== null ? sh.ingreso_neto_custom : autoVal)
+    : (sh.iva_custom !== null ? sh.iva_custom : autoVal);
+  const label = field === 'ingreso_neto' ? 'INGRESO MES (Neto)' : 'IVA Factura';
+  const input = prompt(`${label}\nValor automático desde viajes: ${formatCLP(autoVal)}\nIngresa el monto (deja vacío para volver al automático):`, String(curVal));
+  if (input === null) return;
+  const trimmed = String(input).trim();
+  if (trimmed === '') {
+    if (field === 'ingreso_neto') sh.ingreso_neto_custom = null;
+    else sh.iva_custom = null;
+  } else {
+    const num = Math.max(0, Math.round(Number(trimmed.replace(/[^0-9-]/g, '')) || 0));
+    if (field === 'ingreso_neto') sh.ingreso_neto_custom = num;
+    else sh.iva_custom = num;
+  }
+  sh.dirty = true;
+  renderLiqSocioSheet();
+}
+
+function openLiqItemModal(sectionKey, idx) {
+  const sh = state.liq.sheet;
+  if (!sh) return;
+  const titles = {
+    ingresos_extras: 'Ingreso extra',
+    petroleo: 'Cheque / Compra de petróleo',
+    creditos: 'Cuota fija / Crédito',
+    gastos_app: 'Gasto de equipo',
+    gastos_extras: 'Gasto extra previo',
+    abonos: 'Abono o pago durante el mes'
+  };
+  document.getElementById('liqItemSection').value = sectionKey;
+  document.getElementById('liqItemIndex').value = String(idx);
+  document.getElementById('liqItemModalTitle').textContent = (idx >= 0 ? '✏️ Editar ' : '➕ ') + (titles[sectionKey] || 'Ítem');
+  const quickRow = document.getElementById('liqItemQuickRow');
+  if (quickRow) quickRow.style.display = (sectionKey === 'abonos' && idx < 0) ? 'flex' : 'none';
+
+  const existing = idx >= 0 && sh[sectionKey] ? sh[sectionKey][idx] : null;
+  document.getElementById('liqItemConcepto').value = existing ? (existing.concepto || '') : '';
+  document.getElementById('liqItemMonto').value = existing ? String(existing.monto || '') : '';
+  document.getElementById('liqItemFecha').value = existing ? (existing.fecha || '') : '';
+  document.getElementById('liqItemDetalle').value = existing ? (existing.detalle || '') : '';
+
+  openModal('liqItemModal');
+  setTimeout(() => {
+    const el = document.getElementById('liqItemConcepto');
+    if (el) el.focus();
+  }, 60);
+}
+
+function prefillLiqAbonoPreset(kind) {
+  const socioName = state.liq.selectedSocio || 'Socio';
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const shortDt = _liqFmtShortDayMonth(todayIso);
+  document.getElementById('liqItemFecha').value = todayIso;
+  if (kind === 'ABONO') {
+    document.getElementById('liqItemConcepto').value = `Abono ${socioName} ${shortDt}`;
+  } else if (kind === 'CHOFER') {
+    document.getElementById('liqItemConcepto').value = `Pago Chofer ${shortDt}`;
+  } else {
+    document.getElementById('liqItemConcepto').value = '';
+  }
+  document.getElementById('liqItemMonto').focus();
+}
+
+function submitLiqItemModal() {
+  const sh = state.liq.sheet;
+  if (!sh) return;
+  const sectionKey = document.getElementById('liqItemSection').value;
+  const idx = parseInt(document.getElementById('liqItemIndex').value, 10);
+  const concepto = document.getElementById('liqItemConcepto').value.trim();
+  const monto = Math.max(0, Math.round(Number(document.getElementById('liqItemMonto').value) || 0));
+  const fecha = document.getElementById('liqItemFecha').value.trim();
+  const detalle = document.getElementById('liqItemDetalle').value.trim();
+
+  if (!concepto) {
+    showToast('Ingresa un concepto.', 'warn');
+    return;
+  }
+
+  if (!Array.isArray(sh[sectionKey])) sh[sectionKey] = [];
+  if (idx >= 0 && sh[sectionKey][idx]) {
+    sh[sectionKey][idx] = Object.assign({}, sh[sectionKey][idx], {
+      concepto,
+      monto,
+      fecha,
+      detalle,
+      auto: false
+    });
+  } else {
+    sh[sectionKey].push({
+      concepto,
+      monto,
+      fecha,
+      detalle,
+      auto: false
+    });
+  }
+  sh.dirty = true;
+  closeModal('liqItemModal');
+  renderLiqSocioSheet();
+}
+
+function removeLiqItem(sectionKey, idx) {
+  const sh = state.liq.sheet;
+  if (!sh || !Array.isArray(sh[sectionKey]) || !sh[sectionKey][idx]) return;
+  const item = sh[sectionKey][idx];
+  sh[sectionKey].splice(idx, 1);
+  if (item.source_key && sh.excluded_keys.indexOf(item.source_key) === -1) {
+    sh.excluded_keys.push(item.source_key);
+  }
+  sh.dirty = true;
+  renderLiqSocioSheet();
+}
+
+function restoreLiqExcludedSuggestions() {
+  const sh = state.liq.sheet;
+  const raw = state.liq.socioRaw;
+  if (!sh || !raw) return;
+  sh.excluded_keys = [];
+  const emptySet = new Set();
+  sh.petroleo = _mergeLiqAutoList(sh.petroleo, raw.auto.petroleo, emptySet);
+  sh.creditos = _mergeLiqAutoList(sh.creditos, raw.auto.creditos, emptySet);
+  sh.gastos_app = _mergeLiqAutoList(sh.gastos_app, raw.auto.gastos_app, emptySet);
+  sh.abonos = _mergeLiqAutoList(sh.abonos, raw.auto.choferes, emptySet);
+  sh.dirty = true;
+  renderLiqSocioSheet();
+  showToast('Sugerencias automáticas restauradas.', 'info');
+}
+
+function openLiqViajesModal() {
+  const raw = state.liq.socioRaw;
+  if (!raw) return;
+  const viajes = (raw.auto && raw.auto.viajes) || [];
+  document.getElementById('liqViajesModalTitle').textContent = `Viajes ${raw.socio.nombre} — ${_liqMonthLabelEs(raw.mes)} (${viajes.length})`;
+  const body = document.getElementById('liqViajesModalBody');
+  if (!viajes.length) {
+    body.innerHTML = '<p class="small muted">No hay viajes registrados para este socio en el mes seleccionado.</p>';
+  } else {
+    body.innerHTML = `
+      <div class="liq-sheet" style="margin-bottom:0;">
+        ${viajes.map((v) => `
+          <div class="liq-row" style="grid-template-columns:minmax(0,1fr) auto;">
+            <div class="liq-row-label">
+              <div class="liq-row-title">${escapeHtml(_liqFmtDateCL(v.fecha))} · ${escapeHtml(v.cliente || 'Sin cliente')}</div>
+              <div class="liq-row-sub">
+                <span>Guía ${escapeHtml(v.guia || 'S/N')}</span>
+                ${v.contenedor ? `<span>· ${escapeHtml(v.contenedor)}</span>` : ''}
+                <span>· ${escapeHtml(v.camion)}</span>
+                ${v.sin_iva ? '<span class="badge badge-warn">SIN IVA</span>' : ''}
+              </div>
+            </div>
+            <div class="liq-row-amount" style="cursor:default;">${formatCLP(v.valor_neto)}</div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+  openModal('liqViajesModal');
+}
+
+async function saveLiqSocioSheet() {
+  const raw = state.liq.socioRaw;
+  const sh = state.liq.sheet;
+  if (!raw || !sh) return;
+  const t = _computeLiqSocioTotals();
+  showLoader(`Guardando liquidación de ${raw.socio.nombre}...`);
+  try {
+    const res = await apiCall('save_liq_socio', {
+      socio: raw.socio.nombre,
+      mes: raw.mes,
+      total_ingresos: t.totalIngresos,
+      total_gastos_previos: t.totalGastosPrevios,
+      total_abonos: t.totalAbonos,
+      estado: t.saldoFinal === 0 ? 'CERRADA' : 'ABIERTA',
+      datos: {
+        ingreso_neto_custom: sh.ingreso_neto_custom,
+        iva_custom: sh.iva_custom,
+        ingresos_extras: sh.ingresos_extras,
+        petroleo: sh.petroleo,
+        creditos: sh.creditos,
+        gastos_app: sh.gastos_app,
+        gastos_extras: sh.gastos_extras,
+        abonos: sh.abonos,
+        excluded_keys: sh.excluded_keys
+      }
+    });
+    sh.dirty = false;
+    raw.saved = Object.assign({}, raw.saved || {}, { actualizado_en: res.actualizado_en, estado: res.estado });
+    renderLiqSocioSheet();
+    showToast(`Liquidación de ${raw.socio.nombre} guardada.`, 'ok');
+  } catch (err) {
+    showToast(err.message || 'No se pudo guardar la liquidación.', 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+function copyLiqSocioWhatsApp() {
+  const raw = state.liq.socioRaw;
+  const sh = state.liq.sheet;
+  if (!raw || !sh) return;
+  const t = _computeLiqSocioTotals();
+  const mesLabel = _liqMonthLabelEs(raw.mes);
+  const lines = [
+    `*LIQUIDACIÓN ${raw.socio.nombre.toUpperCase()} — ${mesLabel.toUpperCase()}*`,
+    '',
+    '*INGRESOS*',
+    `• Ingreso mes: ${formatCLP(t.ingresoNeto)}`,
+    `• IVA Factura: ${formatCLP(t.ivaFactura)}`
+  ];
+  sh.ingresos_extras.forEach((it) => lines.push(`• ${it.concepto}: ${formatCLP(it.monto)}`));
+  lines.push(`*Total Ingresos: ${formatCLP(t.totalIngresos)}*`, '');
+
+  lines.push('*GASTOS PREVIOS*');
+  const prevAll = [...sh.petroleo, ...sh.creditos, ...sh.gastos_app, ...sh.gastos_extras];
+  if (!prevAll.length) lines.push('• Sin gastos previos');
+  prevAll.forEach((it) => lines.push(`• ${it.concepto}: ${formatCLP(it.monto)}`));
+  lines.push(`_Saldo disponible inicial: ${formatCLP(t.saldoDisponible)}_`, '');
+
+  if (sh.abonos.length) {
+    lines.push('*ABONOS Y PAGOS DEL MES*');
+    sh.abonos.forEach((it) => lines.push(`• ${it.concepto}: ${formatCLP(it.monto)}`));
+    lines.push('');
+  }
+
+  lines.push(
+    `*Total Gastos y Abonos: ${formatCLP(t.totalEnContra)}*`,
+    `*SALDO FINAL: ${formatCLP(t.saldoFinal)}*`
+  );
+
+  const txt = lines.join('\n');
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(() => {
+      showToast('Resumen copiado para WhatsApp.', 'ok');
+    }).catch(() => {
+      window.prompt('Copia el resumen para WhatsApp:', txt);
+    });
+  } else {
+    window.prompt('Copia el resumen para WhatsApp:', txt);
+  }
+}
+
+function printLiqSocioPdf() {
+  const raw = state.liq.socioRaw;
+  const sh = state.liq.sheet;
+  if (!raw || !sh) return;
+  const t = _computeLiqSocioTotals();
+  const mesLabel = _liqMonthLabelEs(raw.mes);
+  const prevAll = [...sh.petroleo, ...sh.creditos, ...sh.gastos_app, ...sh.gastos_extras];
+
+  const rowHtml = (label, val, bold) => `
+    <tr style="${bold ? 'font-weight:700; background:#f1f5f9;' : ''}">
+      <td style="padding:6px 10px; border:1px solid #cbd5e1;">${escapeHtml(label)}</td>
+      <td style="padding:6px 10px; border:1px solid #cbd5e1; text-align:right; font-variant-numeric:tabular-nums;">${formatCLP(val)}</td>
+    </tr>
+  `;
+
+  const html = `<!DOCTYPE html><html lang="es"><head><meta charset="UTF-8"><title>Liquidación ${escapeHtml(raw.socio.nombre)} ${escapeHtml(mesLabel)}</title>
+    <style>body{font-family:Arial,sans-serif;color:#0f172a;padding:24px;max-width:620px;margin:0 auto;} table{width:100%;border-collapse:collapse;font-size:13px;} h2{margin:0 0 4px;} .sub{color:#475569;font-size:12px;margin-bottom:16px;}</style>
+    </head><body>
+    <h2>Liquidación ${escapeHtml(raw.socio.nombre)} — ${escapeHtml(mesLabel)}</h2>
+    <div class="sub">Sociedad de Transportes Pardo Ampuero y Cía. Ltda. · Camiones: ${escapeHtml((raw.socio.camiones || []).join(', '))}</div>
+    <table>
+      ${rowHtml('INGRESO MES', t.ingresoNeto, false)}
+      ${rowHtml('IVA Factura', t.ivaFactura, false)}
+      ${sh.ingresos_extras.map((x) => rowHtml(x.concepto, x.monto, false)).join('')}
+      ${rowHtml('Total ingreso mes', t.totalIngresos, true)}
+      <tr><td colspan="2" style="height:10px;border:none;"></td></tr>
+      ${prevAll.map((x) => rowHtml(x.concepto + (x.detalle ? ` (${x.detalle})` : ''), x.monto, false)).join('')}
+      ${sh.abonos.map((x) => rowHtml(x.concepto, x.monto, false)).join('')}
+      ${rowHtml('Total Gastos y Abonos', t.totalEnContra, true)}
+      <tr><td colspan="2" style="height:10px;border:none;"></td></tr>
+      ${rowHtml('SALDO FINAL', t.saldoFinal, true)}
+    </table>
+    <script>window.onload=function(){window.print();};</script>
+    </body></html>`;
+
+  const w = window.open('', '_blank');
+  if (!w) {
+    showToast('Permite ventanas emergentes para exportar a PDF.', 'warn');
+    return;
+  }
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+}
+
+/* ========================= 7B. TERCEROS / FLETEROS ========================= */
+
+async function loadLiqTercerosCatalog() {
+  const pillsEl = document.getElementById('liqTercerosPills');
+  if (pillsEl) pillsEl.innerHTML = '<span class="small muted">Cargando terceros...</span>';
+  try {
+    const res = await apiCall('get_liq_terceros_catalog');
+    state.liq.tercerosCatalog = res.terceros || [];
+    renderLiqTercerosPills();
+  } catch (err) {
+    if (pillsEl) pillsEl.innerHTML = `<span class="small" style="color:#fca5a5;">${escapeHtml(err.message)}</span>`;
+  }
+}
+
+function renderLiqTercerosPills() {
+  const pillsEl = document.getElementById('liqTercerosPills');
+  if (!pillsEl) return;
+  const list = state.liq.tercerosCatalog || [];
+  if (!list.length) {
+    pillsEl.innerHTML = '<span class="small muted">No se encontraron viajes de terceros en Registro Viajes</span>';
+    return;
+  }
+  pillsEl.innerHTML = list.map((t) => {
+    const active = state.liq.selectedTercero === t.nombre ? 'active' : '';
+    const countBadge = t.pendientes_guias > 0 ? `<span class="liq-pill-count">${t.pendientes_guias}</span>` : '';
+    return `<button type="button" class="liq-pill ${active}" onclick="selectLiqTercero('${escapeHtml(t.nombre)}')">${escapeHtml(t.nombre)}${countBadge}</button>`;
+  }).join('');
+}
+
+function selectLiqTercero(nombre) {
+  state.liq.selectedTercero = nombre;
+  state.liq.terceroMonthFilter = 'ALL';
+  state.liq.terceroSelectedRows = new Set();
+  state.liq.terceroHistExpanded = new Set();
+  state.liq.terceroHistLimit = 10;
+  renderLiqTercerosPills();
+  loadLiqTercero(false);
+}
+
+async function refreshLiqTercerosView() {
+  await loadLiqTercerosCatalog();
+  if (state.liq.selectedTercero) {
+    await loadLiqTercero(true);
+  }
+}
+
+async function loadLiqTercero(showNotify) {
+  const terc = state.liq.selectedTercero;
+  if (!terc) return;
+  const container = document.getElementById('liqTerceroContainer');
+  if (container) {
+    container.innerHTML = `<div class="liq-empty-state"><div class="small">Cargando guías y facturas de <b>${escapeHtml(terc)}</b>...</div></div>`;
+  }
+  try {
+    const res = await apiCall('get_liq_tercero', { tercero: terc });
+    state.liq.terceroData = res;
+    state.liq.terceroSelectedRows = new Set();
+    renderLiqTerceroView();
+    if (showNotify) showToast(`Datos de ${terc} actualizados.`, 'info');
+  } catch (err) {
+    if (container) {
+      container.innerHTML = `<div class="liq-empty-state"><div style="color:#fca5a5;">${escapeHtml(err.message)}</div></div>`;
+    }
+  }
+}
+
+function _getFilteredTerceroPendingGuides() {
+  const data = state.liq.terceroData;
+  if (!data) return [];
+  const list = data.guias_pendientes || [];
+  const mf = state.liq.terceroMonthFilter || 'ALL';
+  if (mf === 'ALL') return list;
+  return list.filter((g) => String(g.fecha || '').slice(0, 7) === mf);
+}
+
+function setLiqTerceroMonthFilter(val) {
+  state.liq.terceroMonthFilter = val || 'ALL';
+  state.liq.terceroSelectedRows = new Set();
+  renderLiqTerceroView();
+}
+
+function toggleLiqTerceroGuideRow(rowNum) {
+  if (state.liq.terceroSelectedRows.has(rowNum)) {
+    state.liq.terceroSelectedRows.delete(rowNum);
+  } else {
+    state.liq.terceroSelectedRows.add(rowNum);
+  }
+  renderLiqTerceroView();
+}
+
+function toggleLiqTerceroSelectAll() {
+  const filtered = _getFilteredTerceroPendingGuides();
+  if (!filtered.length) return;
+  const allSel = filtered.every((g) => state.liq.terceroSelectedRows.has(g.row_num));
+  if (allSel) {
+    filtered.forEach((g) => state.liq.terceroSelectedRows.delete(g.row_num));
+  } else {
+    filtered.forEach((g) => state.liq.terceroSelectedRows.add(g.row_num));
+  }
+  renderLiqTerceroView();
+}
+
+function setLiqTerceroHistFilter(f) {
+  state.liq.terceroHistFilter = f;
+  state.liq.terceroHistLimit = 10;
+  renderLiqTerceroView();
+}
+
+function toggleLiqTerceroHistExpand(id) {
+  if (state.liq.terceroHistExpanded.has(id)) state.liq.terceroHistExpanded.delete(id);
+  else state.liq.terceroHistExpanded.add(id);
+  renderLiqTerceroView();
+}
+
+function showMoreLiqTerceroHist() {
+  state.liq.terceroHistLimit += 10;
+  renderLiqTerceroView();
+}
+
+function renderLiqTerceroView() {
+  const container = document.getElementById('liqTerceroContainer');
+  if (!container) return;
+  const data = state.liq.terceroData;
+  if (!state.liq.selectedTercero || !data) {
+    container.innerHTML = `
+      <div class="liq-empty-state">
+        <div class="liq-empty-ico">🚛</div>
+        <div style="font-weight:700; color:var(--text); margin-bottom:4px;">Selecciona un tercero</div>
+        <div class="small">Elige un fletero para enviar sus guías por WhatsApp y recepcionar su factura.</div>
+      </div>
+    `;
+    return;
+  }
+
+  const allPending = data.guias_pendientes || [];
+  const monthsSet = Array.from(new Set(allPending.map((g) => String(g.fecha || '').slice(0, 7)).filter(Boolean))).sort().reverse();
+  const pending = _getFilteredTerceroPendingGuides();
+  const selGuides = pending.filter((g) => state.liq.terceroSelectedRows.has(g.row_num));
+  const allSel = pending.length > 0 && selGuides.length === pending.length;
+
+  const selNeto = selGuides.reduce((a, g) => a + (g.valor_neto || 0), 0);
+  const selIva = selGuides.reduce((a, g) => a + (g.sin_iva ? 0 : Math.round((g.valor_neto || 0) * 0.19)), 0);
+  const selTotal = selNeto + selIva;
+
+  // Historial filtrado
+  const allLiqs = data.liquidaciones || [];
+  const hf = state.liq.terceroHistFilter || 'ALL';
+  const filteredLiqs = allLiqs.filter((l) => hf === 'ALL' || l.estado === hf);
+  const visibleLiqs = filteredLiqs.slice(0, state.liq.terceroHistLimit);
+
+  container.innerHTML = `
+    <!-- BLOQUE A: GUÍAS PENDIENTES -->
+    <div class="liq-sheet">
+      <div class="liq-sec-head">
+        <span>Guías pendientes (${pending.length})</span>
+        <div style="display:flex; align-items:center; gap:8px;">
+          ${monthsSet.length > 1 ? `
+            <select style="padding:3px 6px; font-size:12px; width:auto;" onchange="setLiqTerceroMonthFilter(this.value)">
+              <option value="ALL" ${state.liq.terceroMonthFilter === 'ALL' ? 'selected' : ''}>Todos los meses</option>
+              ${monthsSet.map((m) => `<option value="${m}" ${state.liq.terceroMonthFilter === m ? 'selected' : ''}>${escapeHtml(_liqMonthLabelEs(m))}</option>`).join('')}
+            </select>
+          ` : ''}
+          ${pending.length ? `<button type="button" class="liq-add-inline" onclick="toggleLiqTerceroSelectAll()">${allSel ? 'Desmarcar' : 'Todas'}</button>` : ''}
+        </div>
+      </div>
+
+      ${!pending.length
+        ? '<div class="liq-row" style="grid-template-columns:1fr;"><span class="small muted">No hay guías pendientes por liquidar para este tercero.</span></div>'
+        : pending.map((g) => {
+          const checked = state.liq.terceroSelectedRows.has(g.row_num) ? 'checked' : '';
+          return `
+            <label class="liq-terc-guide-row">
+              <input type="checkbox" ${checked} onchange="toggleLiqTerceroGuideRow(${g.row_num})" />
+              <div class="liq-row-label">
+                <div class="liq-row-title">${escapeHtml(_liqFmtDateCL(g.fecha))} · Guía ${escapeHtml(g.guia || 'S/N')}</div>
+                <div class="liq-row-sub">
+                  <span>${escapeHtml(g.cliente || 'Sin cliente')}</span>
+                  ${g.contenedor ? `<span>· ${escapeHtml(g.contenedor)}</span>` : ''}
+                  ${g.camion ? `<span>· ${escapeHtml(g.camion)}</span>` : ''}
+                </div>
+              </div>
+              <div class="liq-row-amount" style="cursor:default;">${formatCLP(g.valor_neto)}</div>
+            </label>
+          `;
+        }).join('')}
+    </div>
+
+    ${pending.length ? `
+      <div class="liq-terc-sticky-total">
+        <div>
+          <strong>${selGuides.length} seleccionada(s)</strong>
+          <div class="small muted">Neto ${formatCLP(selNeto)} · IVA ${formatCLP(selIva)}</div>
+        </div>
+        <div style="font-size:15px; font-weight:800;">Total ${formatCLP(selTotal)}</div>
+      </div>
+      <div class="btn-row" style="margin-bottom:16px;">
+        <button type="button" class="btn btn-outline" style="flex:1;" ${selGuides.length ? '' : 'disabled'} onclick="sendLiqTerceroWhatsApp()">📲 Enviar por WhatsApp</button>
+        <button type="button" class="btn btn-primary" style="flex:1;" ${selGuides.length ? '' : 'disabled'} onclick="openLiqTerceroFacturaModal('')">🧾 Recepcionar Factura</button>
+      </div>
+    ` : ''}
+
+    <!-- BLOQUE B: FACTURAS Y LOTES DEL TERCERO -->
+    <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; flex-wrap:wrap;">
+      <strong style="font-size:14px;">Facturas y Lotes (${filteredLiqs.length})</strong>
+      <div class="chips" style="margin:0;">
+        <button type="button" class="chip ${hf === 'ALL' ? 'active' : ''}" onclick="setLiqTerceroHistFilter('ALL')">Todos</button>
+        <button type="button" class="chip ${hf === 'ENVIADO' ? 'active' : ''}" onclick="setLiqTerceroHistFilter('ENVIADO')">Enviados</button>
+        <button type="button" class="chip ${hf === 'PENDIENTE' ? 'active' : ''}" onclick="setLiqTerceroHistFilter('PENDIENTE')">Pend. pago</button>
+        <button type="button" class="chip ${hf === 'PAGADO' ? 'active' : ''}" onclick="setLiqTerceroHistFilter('PAGADO')">Pagados</button>
+      </div>
+    </div>
+
+    ${!visibleLiqs.length
+      ? '<div class="liq-empty-state" style="padding:20px;"><span class="small muted">Sin facturas o lotes en este filtro.</span></div>'
+      : visibleLiqs.map((l) => {
+        const exp = state.liq.terceroHistExpanded.has(l.id);
+        const stBadge = l.estado === 'PAGADO'
+          ? '<span class="badge badge-verde">Pagado</span>'
+          : (l.estado === 'PENDIENTE' ? '<span class="badge badge-warn">Pend. 30d</span>' : '<span class="badge" style="background:rgba(56,189,248,0.16);color:#7dd3fc;">Enviado</span>');
+        const title = l.numero_factura ? `Factura #${l.numero_factura}` : `Lote enviado (${l.cant_guias} guías)`;
+        const amt = l.monto_total > 0 ? formatCLP(l.monto_total) : formatCLP(l.monto_guias_neto);
+        return `
+          <div class="flujo-item-card ${l.estado === 'PAGADO' ? 'paid' : ''}" style="margin-bottom:8px;">
+            <div class="flujo-item-head" onclick="toggleLiqTerceroHistExpand('${escapeHtml(l.id)}')">
+              <div class="flujo-item-main">
+                <div class="flujo-item-title">${escapeHtml(title)} ${stBadge}</div>
+                <div class="flujo-item-meta small muted">
+                  <span>${l.cant_guias} guía(s)</span>
+                  ${l.fecha_vencimiento ? `<span>· Vence ${escapeHtml(_liqFmtDateCL(l.fecha_vencimiento))}</span>` : `<span>· Envío ${escapeHtml(_liqFmtDateCL(l.fecha_envio))}</span>`}
+                </div>
+              </div>
+              <div class="flujo-item-right">
+                <div class="flujo-item-amount">${amt}</div>
+                <span class="small muted">${exp ? '▲' : '▼'}</span>
+              </div>
+            </div>
+            ${exp ? `
+              <div class="flujo-item-body">
+                <div class="small muted" style="margin-bottom:8px;">
+                  ${l.fecha_factura ? `Emisión: <b>${escapeHtml(_liqFmtDateCL(l.fecha_factura))}</b> · ` : ''}
+                  ${l.monto_neto ? `Neto: ${formatCLP(l.monto_neto)} · IVA: ${formatCLP(l.monto_iva)} · ` : ''}
+                  ${l.flujo_pago_id ? '🔗 Vinculado a Flujo de Caja' : 'Sin factura adjunta aún'}
+                  ${l.nota ? `<div style="margin-top:4px;">Nota: ${escapeHtml(l.nota)}</div>` : ''}
+                </div>
+                <div class="btn-row">
+                  ${!l.numero_factura ? `<button type="button" class="btn btn-sm btn-primary" style="flex:1;" onclick="openLiqTerceroFacturaModal('${escapeHtml(l.id)}')">🧾 Adjuntar Factura (IA)</button>` : ''}
+                  ${l.link_factura ? `<a class="btn btn-sm btn-outline" href="${escapeHtml(l.link_factura)}" target="_blank" rel="noopener">📄 Ver PDF/Foto</a>` : ''}
+                  ${l.numero_factura ? `<button type="button" class="btn btn-sm ${l.estado === 'PAGADO' ? 'btn-outline' : 'btn-success'}" onclick="toggleLiqTerceroPaid('${escapeHtml(l.id)}', '${l.estado === 'PAGADO' ? 'PENDIENTE' : 'PAGADO'}')">${l.estado === 'PAGADO' ? '↩️ Pendiente' : '✅ Marcar Pagado'}</button>` : ''}
+                  <button type="button" class="btn btn-sm btn-outline" style="color:#fca5a5;" onclick="deleteLiqTerceroItem('${escapeHtml(l.id)}')">🗑️</button>
+                </div>
+              </div>
+            ` : ''}
+          </div>
+        `;
+      }).join('')}
+
+    ${filteredLiqs.length > visibleLiqs.length ? `
+      <button type="button" class="btn btn-sm btn-outline" style="width:100%; margin-top:6px;" onclick="showMoreLiqTerceroHist()">
+        Mostrar más (${filteredLiqs.length - visibleLiqs.length} restantes)
+      </button>
+    ` : ''}
+  `;
+}
+
+async function sendLiqTerceroWhatsApp() {
+  const data = state.liq.terceroData;
+  if (!data) return;
+  const pending = _getFilteredTerceroPendingGuides();
+  const sel = pending.filter((g) => state.liq.terceroSelectedRows.has(g.row_num));
+  if (!sel.length) return;
+
+  const neto = sel.reduce((a, g) => a + (g.valor_neto || 0), 0);
+  const iva = sel.reduce((a, g) => a + (g.sin_iva ? 0 : Math.round((g.valor_neto || 0) * 0.19)), 0);
+  const total = neto + iva;
+
+  const lines = [
+    `Hola ${data.tercero}, te envío el detalle de guías para facturar:`,
+    ''
+  ];
+  sel.forEach((g) => {
+    lines.push(`• ${_liqFmtDateCL(g.fecha)} | Guía ${g.guia || 'S/N'} | ${g.contenedor || '-'} | ${g.cliente || '-'} | ${formatCLP(g.valor_neto)}`);
+  });
+  lines.push(
+    '',
+    `Cantidad: ${sel.length} guía(s)`,
+    `Neto: ${formatCLP(neto)}`,
+    `IVA (19%): ${formatCLP(iva)}`,
+    `*Total Factura: ${formatCLP(total)}*`
+  );
+  const msg = lines.join('\n');
+
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    try { await navigator.clipboard.writeText(msg); } catch (e) {}
+  }
+
+  const phone = String(data.telefono || '').replace(/[^0-9]/g, '');
+  const waUrl = phone
+    ? `https://wa.me/${phone}?text=${encodeURIComponent(msg)}`
+    : `https://wa.me/?text=${encodeURIComponent(msg)}`;
+  window.open(waUrl, '_blank', 'noopener');
+
+  if (confirm('¿Deseas guardar estas guías como lote ENVIADO para esperar su factura?')) {
+    showLoader('Guardando lote enviado...');
+    try {
+      await apiCall('save_liq_tercero', {
+        tercero: data.tercero,
+        guias: sel
+      });
+      showToast('Lote registrado como enviado.', 'ok');
+      await refreshLiqTercerosView();
+    } catch (err) {
+      showToast(err.message || 'No se pudo guardar el lote.', 'err');
+    } finally {
+      hideLoader();
+    }
+  }
+}
+
+function openLiqTerceroFacturaModal(existingLotId) {
+  const data = state.liq.terceroData;
+  if (!data) return;
+  state.liq.terceroFactFile = null;
+  document.getElementById('liqTercFactEditId').value = existingLotId || '';
+  const fileInput = document.getElementById('liqTercFactFile');
+  if (fileInput) fileInput.value = '';
+  document.getElementById('liqTercFactFileStatus').textContent = 'Sin archivo seleccionado.';
+  document.getElementById('btnLiqTercAnalyzeAI').disabled = true;
+  document.getElementById('liqTercFactDiffWarn').style.display = 'none';
+
+  let guias = [];
+  if (existingLotId) {
+    const lot = (data.liquidaciones || []).find((l) => l.id === existingLotId);
+    guias = lot ? (lot.guias || []) : [];
+    document.getElementById('liqTercFactTitle').textContent = `🧾 Adjuntar Factura — ${data.tercero}`;
+  } else {
+    const pending = _getFilteredTerceroPendingGuides();
+    guias = pending.filter((g) => state.liq.terceroSelectedRows.has(g.row_num));
+    document.getElementById('liqTercFactTitle').textContent = `🧾 Recepcionar Factura — ${data.tercero}`;
+  }
+
+  const neto = guias.reduce((a, g) => a + (g.valor_neto || 0), 0);
+  const iva = guias.reduce((a, g) => a + (g.sin_iva ? 0 : Math.round((g.valor_neto || 0) * 0.19)), 0);
+  const total = neto + iva;
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  const resumenEl = document.getElementById('liqTercFactResumenGuias');
+  resumenEl.dataset.expectedNeto = String(neto);
+  resumenEl.innerHTML = `Guías asociadas: <b>${guias.length}</b> · Neto guías: <b>${formatCLP(neto)}</b> · Total estimado: <b>${formatCLP(total)}</b>`;
+
+  document.getElementById('liqTercFactNum').value = '';
+  document.getElementById('liqTercFactFecha').value = todayIso;
+  document.getElementById('liqTercFactVenc').value = _liqAddDaysIso(todayIso, 30);
+  document.getElementById('liqTercFactNeto').value = neto ? String(neto) : '';
+  document.getElementById('liqTercFactIva').value = iva ? String(iva) : '';
+  document.getElementById('liqTercFactTotal').value = total ? String(total) : '';
+  document.getElementById('liqTercFactNota').value = '';
+
+  openModal('liqTerceroFacturaModal');
+}
+
+async function onLiqTerceroFilePicked(input) {
+  const file = input && input.files && input.files[0];
+  const statusEl = document.getElementById('liqTercFactFileStatus');
+  const btnAi = document.getElementById('btnLiqTercAnalyzeAI');
+  if (!file) {
+    state.liq.terceroFactFile = null;
+    if (statusEl) statusEl.textContent = 'Sin archivo seleccionado.';
+    if (btnAi) btnAi.disabled = true;
+    return;
+  }
+  try {
+    state.liq.terceroFactFile = await _liqReadFileBase64(file);
+    if (statusEl) statusEl.textContent = `📎 ${file.name} (${Math.round(file.size / 1024)} KB) listo para leer con IA.`;
+    if (btnAi) btnAi.disabled = false;
+  } catch (err) {
+    showToast(err.message, 'err');
+  }
+}
+
+async function analyzeLiqTerceroFacturaAI() {
+  if (!state.liq.terceroFactFile) return;
+  showLoader('Leyendo factura con IA...');
+  try {
+    const res = await apiCall('extract_liq_tercero_factura', { file: state.liq.terceroFactFile });
+    const ext = res.extraccion || {};
+    if (ext.numero_factura) document.getElementById('liqTercFactNum').value = ext.numero_factura;
+    if (ext.fecha_factura) document.getElementById('liqTercFactFecha').value = ext.fecha_factura;
+    if (ext.fecha_vencimiento) document.getElementById('liqTercFactVenc').value = ext.fecha_vencimiento;
+    if (ext.monto_neto) document.getElementById('liqTercFactNeto').value = String(ext.monto_neto);
+    document.getElementById('liqTercFactIva').value = String(ext.monto_iva || 0);
+    if (ext.monto_total) document.getElementById('liqTercFactTotal').value = String(ext.monto_total);
+
+    const expectedNeto = Number(document.getElementById('liqTercFactResumenGuias').dataset.expectedNeto || 0);
+    const diffWarn = document.getElementById('liqTercFactDiffWarn');
+    if (expectedNeto > 0 && ext.monto_neto > 0 && Math.abs(ext.monto_neto - expectedNeto) > 100) {
+      diffWarn.style.display = 'block';
+      diffWarn.textContent = `⚠️ Atención: El neto leído (${formatCLP(ext.monto_neto)}) difiere del neto de las guías (${formatCLP(expectedNeto)}). Revisa antes de guardar.`;
+    } else {
+      diffWarn.style.display = 'none';
+    }
+    showToast(`Factura leída (${res.modelo_usado || 'IA'}). Revisa y guarda.`, 'ok');
+  } catch (err) {
+    showToast(err.message || 'No se pudo leer la factura con IA.', 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+function onLiqTercFactFechaChange() {
+  const f = document.getElementById('liqTercFactFecha').value;
+  if (f) {
+    document.getElementById('liqTercFactVenc').value = _liqAddDaysIso(f, 30);
+  }
+}
+
+function onLiqTercFactNetoInput() {
+  const neto = Math.max(0, Math.round(Number(document.getElementById('liqTercFactNeto').value) || 0));
+  const iva = Math.round(neto * 0.19);
+  document.getElementById('liqTercFactIva').value = String(iva);
+  document.getElementById('liqTercFactTotal').value = String(neto + iva);
+}
+
+function recalcLiqTercFactTotal() {
+  const neto = Math.max(0, Math.round(Number(document.getElementById('liqTercFactNeto').value) || 0));
+  const iva = Math.max(0, Math.round(Number(document.getElementById('liqTercFactIva').value) || 0));
+  document.getElementById('liqTercFactTotal').value = String(neto + iva);
+}
+
+async function submitLiqTerceroFactura() {
+  const data = state.liq.terceroData;
+  if (!data) return;
+  const editId = document.getElementById('liqTercFactEditId').value.trim();
+  const numFactura = document.getElementById('liqTercFactNum').value.trim();
+  const fechaFactura = document.getElementById('liqTercFactFecha').value.trim();
+  const fechaVenc = document.getElementById('liqTercFactVenc').value.trim();
+  const montoNeto = Math.max(0, Math.round(Number(document.getElementById('liqTercFactNeto').value) || 0));
+  const montoIva = Math.max(0, Math.round(Number(document.getElementById('liqTercFactIva').value) || 0));
+  const montoTotal = Math.max(0, Math.round(Number(document.getElementById('liqTercFactTotal').value) || 0));
+  const nota = document.getElementById('liqTercFactNota').value.trim();
+
+  if (!numFactura) {
+    showToast('Ingresa el N° de factura.', 'warn');
+    return;
+  }
+  if (montoTotal <= 0) {
+    showToast('Ingresa el monto total de la factura.', 'warn');
+    return;
+  }
+
+  let guias;
+  if (!editId) {
+    const pending = _getFilteredTerceroPendingGuides();
+    guias = pending.filter((g) => state.liq.terceroSelectedRows.has(g.row_num));
+  }
+
+  showLoader('Guardando factura y enviando a Flujo de Caja (30d)...');
+  try {
+    await apiCall('save_liq_tercero', {
+      id: editId || undefined,
+      tercero: data.tercero,
+      guias,
+      numero_factura: numFactura,
+      fecha_factura: fechaFactura,
+      fecha_vencimiento: fechaVenc,
+      monto_neto: montoNeto,
+      monto_iva: montoIva,
+      monto_total: montoTotal,
+      nota,
+      file: state.liq.terceroFactFile || undefined
+    });
+    closeModal('liqTerceroFacturaModal');
+    state.flujo.dashboard = null; // Invalidar caché de Flujo de Caja
+    showToast('Factura guardada y programada a 30 días en Flujo de Caja.', 'ok');
+    await refreshLiqTercerosView();
+  } catch (err) {
+    showToast(err.message || 'No se pudo guardar la factura.', 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+async function toggleLiqTerceroPaid(id, nuevoEstado) {
+  showLoader('Actualizando estado de pago...');
+  try {
+    await apiCall('toggle_liq_tercero_estado', { id, estado: nuevoEstado });
+    state.flujo.dashboard = null;
+    showToast(nuevoEstado === 'PAGADO' ? 'Factura marcada como pagada.' : 'Factura vuelta a pendiente.', 'ok');
+    await loadLiqTercero(false);
+  } catch (err) {
+    showToast(err.message || 'No se pudo actualizar el estado.', 'err');
+  } finally {
+    hideLoader();
+  }
+}
+
+async function deleteLiqTerceroItem(id) {
+  if (!confirm('¿Eliminar este lote/factura? Sus guías volverán a quedar pendientes y se quitará del Flujo de Caja.')) return;
+  showLoader('Eliminando...');
+  try {
+    await apiCall('delete_liq_tercero', { id });
+    state.flujo.dashboard = null;
+    showToast('Registro eliminado.', 'info');
+    await refreshLiqTercerosView();
   } catch (err) {
     showToast(err.message || 'No se pudo eliminar.', 'err');
   } finally {
