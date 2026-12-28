@@ -11042,26 +11042,6 @@ function renderChoferesQuincenas() {
     return;
   }
 
-  const k = dash.kpis || {};
-  kpiEl.innerHTML = `
-    <div class="ch-kpi">
-      <div class="ch-kpi-lbl">Viajes Quincena</div>
-      <div class="ch-kpi-val">${k.total_viajes || 0}</div>
-    </div>
-    <div class="ch-kpi">
-      <div class="ch-kpi-lbl">Total Devengado</div>
-      <div class="ch-kpi-val">${_chFmtMoney(k.total_devengado)}</div>
-    </div>
-    <div class="ch-kpi">
-      <div class="ch-kpi-lbl">Anticipos</div>
-      <div class="ch-kpi-val" style="color:#fbbf24;">-${_chFmtMoney(k.total_anticipos)}</div>
-    </div>
-    <div class="ch-kpi accent">
-      <div class="ch-kpi-lbl">Saldo a Pagar</div>
-      <div class="ch-kpi-val">${_chFmtMoney(k.saldo_por_pagar)}</div>
-    </div>
-  `;
-
   const f = state.choferesMod.filter || 'PROPIOS';
   const q = state.choferesMod.search || '';
   const all = (dash.liquidaciones || []).filter((item) => {
@@ -11074,6 +11054,32 @@ function renderChoferesQuincenas() {
     }
     return true;
   });
+
+  // KPIs dinámicos sincronizados con el filtro activo (Propios vs Todos/Terceros/Pendientes/Cerrados)
+  const kViajes = all.reduce((acc, it) => acc + (Number(it.total_viajes) || 0), 0);
+  const kDevengado = all.reduce((acc, it) => acc + (Number(it.total_devengado) || 0), 0);
+  const kAnticipos = all.reduce((acc, it) => acc + (Number(it.total_anticipos) || 0), 0);
+  const kSaldo = all.reduce((acc, it) => acc + (it.cerrada ? 0 : Math.max(0, Number(it.saldo_por_transferir) || 0)), 0);
+  const filterTag = f === 'TODOS' ? ' (Todos)' : (f === 'PENDIENTES' ? ' (Pend.)' : (f === 'CERRADOS' ? ' (Cerrados)' : ' (Propios)'));
+
+  kpiEl.innerHTML = `
+    <div class="ch-kpi">
+      <div class="ch-kpi-lbl">Viajes Quincena${filterTag}</div>
+      <div class="ch-kpi-val">${kViajes}</div>
+    </div>
+    <div class="ch-kpi">
+      <div class="ch-kpi-lbl">Total Devengado</div>
+      <div class="ch-kpi-val">${_chFmtMoney(kDevengado)}</div>
+    </div>
+    <div class="ch-kpi">
+      <div class="ch-kpi-lbl">Anticipos</div>
+      <div class="ch-kpi-val" style="color:#fbbf24;">-${_chFmtMoney(kAnticipos)}</div>
+    </div>
+    <div class="ch-kpi accent">
+      <div class="ch-kpi-lbl">Saldo a Pagar</div>
+      <div class="ch-kpi-val">${_chFmtMoney(kSaldo)}</div>
+    </div>
+  `;
 
   if (!all.length) {
     listEl.innerHTML = `<div class="card small muted" style="text-align:center;">No hay viajes ni movimientos de choferes para este filtro en <b>${escapeHtml(dash.bounds?.label || dash.quincena)}</b>.</div>`;
