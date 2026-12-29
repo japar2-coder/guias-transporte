@@ -153,7 +153,7 @@ const state = {
     dashboard: null,
     month: '',
     quincena: '',
-    filter: 'PROPIOS', // 'PROPIOS' | 'PENDIENTES' | 'CERRADOS' | 'TODOS'
+    filter: 'TODOS', // 'TODOS' | 'PENDIENTES' | 'CERRADOS'
     search: '',
     limit: 10,
     expanded: new Set(),
@@ -11042,11 +11042,10 @@ function renderChoferesQuincenas() {
     return;
   }
 
-  const f = state.choferesMod.filter || 'PROPIOS';
+  const f = state.choferesMod.filter || 'TODOS';
   const q = state.choferesMod.search || '';
   const all = (dash.liquidaciones || []).filter((item) => {
-    if (f === 'PROPIOS' && item.tipo_chofer !== 'PROPIO') return false;
-    if (f === 'PENDIENTES' && (item.cerrada || item.tipo_chofer !== 'PROPIO')) return false;
+    if (f === 'PENDIENTES' && item.cerrada) return false;
     if (f === 'CERRADOS' && !item.cerrada) return false;
     if (q) {
       const hay = `${item.chofer} ${item.nombre_completo || ''} ${item.camion_sugerido || ''} ${item.dueno_sugerido || ''}`.toLowerCase();
@@ -11055,16 +11054,16 @@ function renderChoferesQuincenas() {
     return true;
   });
 
-  // KPIs dinámicos sincronizados con el filtro activo (Propios vs Todos/Terceros/Pendientes/Cerrados)
+  // KPIs dinámicos sincronizados con el filtro activo (solo viajes en flota propia)
   const kViajes = all.reduce((acc, it) => acc + (Number(it.total_viajes) || 0), 0);
   const kDevengado = all.reduce((acc, it) => acc + (Number(it.total_devengado) || 0), 0);
   const kAnticipos = all.reduce((acc, it) => acc + (Number(it.total_anticipos) || 0), 0);
   const kSaldo = all.reduce((acc, it) => acc + (it.cerrada ? 0 : Math.max(0, Number(it.saldo_por_transferir) || 0)), 0);
-  const filterTag = f === 'TODOS' ? ' (Todos)' : (f === 'PENDIENTES' ? ' (Pend.)' : (f === 'CERRADOS' ? ' (Cerrados)' : ' (Propios)'));
+  const filterTag = f === 'PENDIENTES' ? ' (Pend.)' : (f === 'CERRADOS' ? ' (Cerrados)' : '');
 
   kpiEl.innerHTML = `
     <div class="ch-kpi">
-      <div class="ch-kpi-lbl">Viajes Quincena${filterTag}</div>
+      <div class="ch-kpi-lbl">Viajes Flota Propia${filterTag}</div>
       <div class="ch-kpi-val">${kViajes}</div>
     </div>
     <div class="ch-kpi">
@@ -11080,6 +11079,18 @@ function renderChoferesQuincenas() {
       <div class="ch-kpi-val">${_chFmtMoney(kSaldo)}</div>
     </div>
   `;
+
+  const exclEl = document.getElementById('chExcluidosNote');
+  if (exclEl) {
+    const ex = dash.excluidos_terceros || { total: 0, detalle: [] };
+    if (ex.total > 0) {
+      exclEl.style.display = 'block';
+      exclEl.innerHTML = `ℹ️ <b>${ex.total} viaje${ex.total === 1 ? '' : 's'} en camión de tercero</b> excluido${ex.total === 1 ? '' : 's'} de pago choferes (${escapeHtml((ex.detalle || []).join(', '))}) — se liquidan por factura en <b>Mod. 7 Terceros</b>.`;
+    } else {
+      exclEl.style.display = 'none';
+      exclEl.innerHTML = '';
+    }
+  }
 
   if (!all.length) {
     listEl.innerHTML = `<div class="card small muted" style="text-align:center;">No hay viajes ni movimientos de choferes para este filtro en <b>${escapeHtml(dash.bounds?.label || dash.quincena)}</b>.</div>`;
