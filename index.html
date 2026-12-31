@@ -10,7 +10,7 @@
   <link rel="manifest" href="./manifest.json" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
   <link rel="apple-touch-icon" href="./icon-192.png" />
-  <link rel="stylesheet" href="./styles.css?v=67" />
+  <link rel="stylesheet" href="./styles.css?v=68" />
 </head>
 <body>
   <header class="app-header">
@@ -2331,29 +2331,42 @@
         <span>Registrar también la <b>transferencia de cierre</b> en el historial (y Flujo de Caja)</span>
       </label>
 
-      <div id="chClosePagoFields" class="ch-form-grid">
-        <div class="field">
-          <label>Monto Transferido (CLP)</label>
-          <input id="chCloseMonto" type="number" inputmode="numeric" min="0" step="1000" />
+      <div id="chClosePagoFields">
+        <div class="ch-form-grid">
+          <div class="field">
+            <label>Monto Transferido (CLP)</label>
+            <input id="chCloseMonto" type="number" inputmode="numeric" min="0" step="1000" oninput="renderChoferCloseDistribution()" />
+          </div>
+          <div class="field">
+            <label>Fecha Transferencia</label>
+            <input id="chCloseFecha" type="date" />
+          </div>
         </div>
-        <div class="field">
-          <label>Fecha Transferencia</label>
-          <input id="chCloseFecha" type="date" />
-        </div>
-        <div class="field">
-          <label>Camión Imputado</label>
-          <select id="chCloseCamion" onchange="onChoferCloseCamionChange()"></select>
-        </div>
-        <div class="field">
-          <label>Dueño / Socio</label>
-          <input id="chCloseDueno" type="text" readonly />
+
+        <label class="checkbox-row" style="margin-top:10px;">
+          <input type="checkbox" id="chCloseAutoDist" checked onchange="toggleChoferClosePagoFields()" />
+          <span>Imputar <b>automáticamente por patente/empresa</b> según los viajes de esta quincena</span>
+        </label>
+
+        <div id="chCloseAutoBox" class="ch-socio-box" style="margin-top:8px;"></div>
+
+        <div id="chCloseManualTruckBox" style="display:none; margin-top:8px;">
+          <div class="ch-form-grid">
+            <div class="field">
+              <label>Camión Imputado</label>
+              <select id="chCloseCamion" onchange="onChoferCloseCamionChange()"></select>
+            </div>
+            <div class="field">
+              <label>Dueño / Socio</label>
+              <input id="chCloseDueno" type="text" readonly />
+            </div>
+          </div>
+          <label class="checkbox-row" style="margin-top:8px;">
+            <input type="checkbox" id="chCloseACuentaSocio" />
+            <span>Imputar cierre <b>a cuenta de socio</b> (Mod. 7 Liquidaciones)</span>
+          </label>
         </div>
       </div>
-
-      <label class="checkbox-row" id="chCloseSocioWrap" style="margin-top:8px;">
-        <input type="checkbox" id="chCloseACuentaSocio" />
-        <span>Imputar cierre <b>a cuenta de socio</b> (Mod. 7 Liquidaciones)</span>
-      </label>
 
       <div class="btn-row" style="margin-top:14px;">
         <button type="button" class="btn btn-success" style="flex:1;" onclick="submitChoferCloseQuincena()">✅ Cerrar Quincena (Col O = SI)</button>
@@ -2576,6 +2589,6 @@
   </div>
   <div id="toast" class="toast"></div>
 
-  <script src="./app.js?v=67"></script>
+  <script src="./app.js?v=68"></script>
 </body>
 </html>

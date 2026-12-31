@@ -11111,9 +11111,11 @@ function renderChoferesQuincenas() {
     const tipoBadge = it.tipo_chofer === 'TERCERO'
       ? `<span class="badge">🚚 Tercero</span>`
       : '';
-    const truckBadge = it.camion_sugerido && it.camion_sugerido !== 'SOCIEDAD'
-      ? `<span class="badge badge-info">🚛 ${escapeHtml(it.camion_sugerido)} (${escapeHtml(it.dueno_sugerido)})</span>`
-      : '';
+    const truckBadge = (it.desglose_camiones && it.desglose_camiones.length > 1)
+      ? `<span class="badge badge-info">🚛 ${it.desglose_camiones.map((d) => `${escapeHtml(d.camion)} (${d.viajes})`).join(' · ')}</span>`
+      : (it.camion_sugerido && it.camion_sugerido !== 'SOCIEDAD'
+          ? `<span class="badge badge-info">🚛 ${escapeHtml(it.camion_sugerido)} (${escapeHtml(it.dueno_sugerido)})</span>`
+          : '');
 
     const saldoMostrar = it.cerrada ? it.saldo_neto : it.saldo_por_transferir;
 
@@ -11305,6 +11307,68 @@ async function submitChoferExtraModal() {
   }
 }
 
+function _computeChoferCloseDistribution(target, totalMonto) {
+  const monto = Math.max(0, Math.round(Number(totalMonto) || 0));
+  const list = Array.isArray(target?.desglose_camiones) ? target.desglose_camiones : [];
+  if (!list.length || monto <= 0) return [];
+
+  const sumSaldo = list.reduce((a, d) => a + Math.max(0, Number(d.saldo_sugerido) || 0), 0);
+  const sumViajes = list.reduce((a, d) => a + Math.max(0, Number(d.viajes) || 0), 0);
+  const useSaldo = sumSaldo > 0;
+  const denom = useSaldo ? sumSaldo : (sumViajes || list.length);
+
+  let assigned = 0;
+  const out = list.map((d) => {
+    const weight = useSaldo ? Math.max(0, Number(d.saldo_sugerido) || 0) : Math.max(0, Number(d.viajes) || 0);
+    const share = denom > 0 ? Math.round((monto * weight) / denom) : 0;
+    assigned += share;
+    return {
+      camion: d.camion,
+      dueno: d.dueno,
+      empresa: d.empresa || '',
+      viajes: d.viajes || 0,
+      a_cuenta_socio: Boolean(d.a_cuenta_socio),
+      monto: share
+    };
+  });
+
+  // Ajustar diferencia de redondeo ($1-$2) en el camión principal
+  const diff = monto - assigned;
+  if (diff !== 0 && out.length) {
+    out[0].monto = Math.max(0, out[0].monto + diff);
+  }
+  return out.filter((x) => x.monto > 0);
+}
+
+function renderChoferCloseDistribution() {
+  const box = document.getElementById('chCloseAutoBox');
+  const target = state.choferesMod.closeTarget;
+  if (!box || !target) return;
+
+  const monto = Math.round(Number(document.getElementById('chCloseMonto')?.value || 0));
+  const dist = _computeChoferCloseDistribution(target, monto);
+
+  if (!dist.length) {
+    box.innerHTML = `<div class="small muted">Ingresa un monto mayor a $0 para ver la imputación automática por patente.</div>`;
+    return;
+  }
+
+  box.innerHTML = `
+    <div class="small" style="font-weight:700; margin-bottom:6px;">🚛 Se imputará automáticamente por patente/empresa:</div>
+    <div class="ch-sublist" style="margin:0;">
+      ${dist.map((d) => `
+        <div class="ch-subitem">
+          <div class="ch-subitem-left">
+            <div><b>${escapeHtml(d.camion)}</b> · ${escapeHtml(d.dueno)} <span class="muted">(${d.viajes} viaje${d.viajes === 1 ? '' : 's'})</span></div>
+            <div class="small muted">${d.empresa ? escapeHtml(d.empresa) : 'Flota propia'}${d.a_cuenta_socio ? ' · A cta. socio (Mod. 7)' : ''}</div>
+          </div>
+          <b style="color:#a5b4fc;">${_chFmtMoney(d.monto)}</b>
+        </div>
+      `).join('')}
+    </div>
+  `;
+}
+
 function openChoferCloseModal(alias) {
   const it = _findChoferLiq(alias);
   if (!it) return;
@@ -11322,16 +11386,23 @@ function openChoferCloseModal(alias) {
   document.getElementById('chCloseCamion').value = it.camion_sugerido || 'SOCIEDAD';
   onChoferCloseCamionChange();
   document.getElementById('chCloseACuentaSocio').checked = Boolean(it.a_cuenta_socio_default);
+  const chkAuto = document.getElementById('chCloseAutoDist');
+  if (chkAuto) chkAuto.checked = Array.isArray(it.desglose_camiones) && it.desglose_camiones.length > 0;
   toggleChoferClosePagoFields();
+  renderChoferCloseDistribution();
   document.getElementById('choferCloseModal').classList.add('open');
 }
 
 function toggleChoferClosePagoFields() {
   const show = Boolean(document.getElementById('chCloseRegPago')?.checked);
+  const auto = Boolean(document.getElementById('chCloseAutoDist')?.checked);
   const f = document.getElementById('chClosePagoFields');
-  const s = document.getElementById('chCloseSocioWrap');
-  if (f) f.style.display = show ? 'grid' : 'none';
-  if (s) s.style.display = show ? 'flex' : 'none';
+  const autoBox = document.getElementById('chCloseAutoBox');
+  const manBox = document.getElementById('chCloseManualTruckBox');
+  if (f) f.style.display = show ? 'block' : 'none';
+  if (autoBox) autoBox.style.display = (show && auto) ? 'block' : 'none';
+  if (manBox) manBox.style.display = (show && !auto) ? 'block' : 'none';
+  if (show && auto) renderChoferCloseDistribution();
 }
 
 function onChoferCloseCamionChange() {
@@ -11348,10 +11419,15 @@ async function submitChoferCloseQuincena() {
   if (!target) return;
   const registrarPago = Boolean(document.getElementById('chCloseRegPago')?.checked);
   const montoPago = Math.round(Number(document.getElementById('chCloseMonto')?.value || 0));
+  const useAutoDist = Boolean(document.getElementById('chCloseAutoDist')?.checked);
   if (registrarPago && montoPago <= 0) {
     showToast('Ingresa el monto transferido o desmarca la casilla de registrar pago.', 'err');
     return;
   }
+  const distribucion = (registrarPago && useAutoDist)
+    ? _computeChoferCloseDistribution(target, montoPago)
+    : [];
+
   showLoader('Cerrando quincena en Registro Viajes...');
   try {
     await apiCall('close_chofer_quincena', {
@@ -11365,7 +11441,8 @@ async function submitChoferCloseQuincena() {
       quincena: state.choferesMod.quincena,
       camion_imputado: document.getElementById('chCloseCamion')?.value || 'SOCIEDAD',
       dueno_imputado: document.getElementById('chCloseDueno')?.value || 'Sociedad',
-      a_cuenta_socio: Boolean(document.getElementById('chCloseACuentaSocio')?.checked)
+      a_cuenta_socio: Boolean(document.getElementById('chCloseACuentaSocio')?.checked),
+      distribucion_pagos: distribucion
     });
     closeModal('choferCloseModal');
     state.flujo.dashboard = null; // Invalida caché Flujo de Caja
